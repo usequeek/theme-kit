@@ -65,6 +65,7 @@ export * from './stores/address-modal-store';
 export * from './stores/auth-modal-store';
 export * from './stores/cart-store';
 export * from './stores/line-text-store';
+export * from './stores/variant-selection-store';
 
 // Mounting a theme — the piece a theme developer cannot build without.
 export * from './theme-mount';
