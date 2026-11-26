@@ -12,6 +12,8 @@ policy. Versions before this file started are in the git tags.
   only http(s), mailto, tel and relative URLs.
 - `useSharedVariantSelection(product)` and `useVariantSelectionStore`: one option choice per product for the whole page, so
   two pieces of UI for the same product (a picker and a separate add button) cannot disagree. `useVariantSelection` is unchanged.
+- `makeItemId` lives in the non-client `utils/cart-line-id.ts` (server code can compute the browser's line id); `stores/cart-store`
+  still exports it.
 - Section capture for the editor's AI chat waits while the section carries `data-qk-pending` (a draft still rendering), at most 2 s.
 
 ## 0.5.15 - 2026-11-24
