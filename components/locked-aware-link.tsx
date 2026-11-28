@@ -29,7 +29,8 @@ function hrefString(href: ComponentProps<typeof Link>['href']): string {
   const query = typeof href.query === 'string'
     ? href.query
     : new URLSearchParams(Object.entries(href.query ?? {}).flatMap(([key, value]) => (Array.isArray(value) ? value : [value]).filter((v) => v !== undefined && v !== null).map((v) => [key, String(v)]))).toString();
-  const search = href.search ?? (query ? `?${query.replace(/^\?/, '')}` : '');
+  const rawSearch = href.search ?? query;
+  const search = rawSearch ? `?${String(rawSearch).replace(/^\?/, '')}` : '';
   const hash = href.hash ? `#${href.hash.replace(/^#/, '')}` : '';
 
   return `${href.pathname ?? ''}${search}${hash}` || '/';

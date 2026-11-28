@@ -166,6 +166,7 @@ describe('LockedAwareLink', () => {
     expect(render()).toBe('<a class="x" href="/shop">Shop</a>');
     // A URL object on a locked page is a full page load too.
     expect(renderToStaticMarkup(createElement(LockedAwareLink, { href: { pathname: '/shop', query: { sort: 'new' } }, className: 'x' }, 'Shop'))).toBe('<a class="x" href="/shop?sort=new">Shop</a>');
+    expect(renderToStaticMarkup(createElement(LockedAwareLink, { href: { pathname: '/shop', search: 'a=1' }, className: 'x' }, 'Shop'))).toBe('<a class="x" href="/shop?a=1">Shop</a>');
     vi.doUnmock('next/link');
   });
 });

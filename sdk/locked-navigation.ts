@@ -16,6 +16,11 @@ export function setLockedNavigation(state: { pageLocked?: boolean; isLockedPath?
   lockedPathTest = state.isLockedPath ?? null;
 }
 
+/** This document is a locked page of a locked-pages store (a fresh full load, rendered for its own address). */
+export function isLockedPage(): boolean {
+  return active && pageLocked;
+}
+
 /** This tab is on a locked-pages store. */
 export function isLockedPagesMode(): boolean {
   return active;
