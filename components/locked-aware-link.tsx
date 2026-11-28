@@ -13,14 +13,26 @@ import { navigateTo } from '../utils/navigate';
  * themed page mounted inside that document would run beside the token (`needsHardNavigation`). Every other store: unchanged.
  */
 export function LockedAwareLink(props: ComponentProps<typeof Link>): JSX.Element {
-  if (typeof props.href === 'string' && needsHardNavigation(props.href)) {
-    const href = props.href;
+  const target = hrefString(props.href);
+  if (needsHardNavigation(target)) {
     // Next's routing-only props have no meaning on a plain anchor.
     const { href: _href, prefetch: _prefetch, replace: _replace, scroll: _scroll, shallow: _shallow, passHref: _passHref, legacyBehavior: _legacy, locale: _locale, onNavigate: _onNavigate, ...rest } = props as ComponentProps<typeof Link> & { onNavigate?: unknown };
-    return <a {...(rest as ComponentProps<'a'>)} href={href} />;
+    return <a {...(rest as ComponentProps<'a'>)} href={target} />;
   }
 
   return <Link {...props} />;
+}
+
+/** A link target as the address it names: a string as is, a URL object (`{pathname, query, hash}`) formatted. */
+function hrefString(href: ComponentProps<typeof Link>['href']): string {
+  if (typeof href === 'string') return href;
+  const query = typeof href.query === 'string'
+    ? href.query
+    : new URLSearchParams(Object.entries(href.query ?? {}).flatMap(([key, value]) => (Array.isArray(value) ? value : [value]).filter((v) => v !== undefined && v !== null).map((v) => [key, String(v)]))).toString();
+  const search = href.search ?? (query ? `?${query.replace(/^\?/, '')}` : '');
+  const hash = href.hash ? `#${href.hash.replace(/^#/, '')}` : '';
+
+  return `${href.pathname ?? ''}${search}${hash}` || '/';
 }
 
 /** `push`/`replace` that are full page loads where G7 needs one (as LockedAwareLink) and the router's own move everywhere else. */
