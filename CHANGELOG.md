@@ -3,6 +3,21 @@
 All notable changes to `@usequeek/theme-kit`. See the README for the versioning
 policy. Versions before this file started are in the git tags.
 
+## 0.5.19 - 2026-11-28
+
+### Added
+
+- `renderMarkdownHtml(markdown, basePath?)`: the same markdown as an HTML string, for server renderers that cannot run React.
+  It shares one parser (`parseMarkdown`) with `renderMarkdown`, whose output is unchanged byte for byte. Links and images keep
+  only http(s), mailto, tel and relative URLs.
+- `useSharedVariantSelection(product)` and `useVariantSelectionStore`: one option choice per product for the whole page, so
+  two pieces of UI for the same product (a picker and a separate add button) cannot disagree. `useVariantSelection` is unchanged.
+- `makeItemId` lives in the non-client `utils/cart-line-id.ts` (server code can compute the browser's line id); `stores/cart-store`
+  still exports it.
+- `lookupMediaIndex` lives in the non-client `utils/media-index-lookup.ts` (server code can resolve image tiers);
+  `media-index.tsx` still exports it.
+- Section capture for the editor's AI chat waits while the section carries `data-qk-pending` (a draft still rendering), at most 2 s.
+
 ## 0.5.18 - 2026-11-28
 
 ### Added
@@ -47,18 +62,6 @@ policy. Versions before this file started are in the git tags.
 
 - `SearchResultsLoading` (`components/search-loading`, exported from the client entry): shimmer rows for a search sheet's results
   area while the catalogue is still being read, so a sheet opens at once instead of showing an empty list or "no matches".
-## Unreleased
-
-### Added
-
-- `renderMarkdownHtml(markdown, basePath?)`: the same markdown as an HTML string, for server renderers that cannot run React.
-  It shares one parser (`parseMarkdown`) with `renderMarkdown`, whose output is unchanged byte for byte. Links and images keep
-  only http(s), mailto, tel and relative URLs.
-- `useSharedVariantSelection(product)` and `useVariantSelectionStore`: one option choice per product for the whole page, so
-  two pieces of UI for the same product (a picker and a separate add button) cannot disagree. `useVariantSelection` is unchanged.
-- `makeItemId` lives in the non-client `utils/cart-line-id.ts` (server code can compute the browser's line id); `stores/cart-store`
-  still exports it.
-- Section capture for the editor's AI chat waits while the section carries `data-qk-pending` (a draft still rendering), at most 2 s.
 
 ## 0.5.15 - 2026-11-24
 
