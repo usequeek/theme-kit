@@ -11,8 +11,8 @@
  * The surface is deliberately small (what every theme so far has needed).
  * Ask for an addition rather than reaching past it to the framework.
  */
-import NextLink from 'next/link';
 import { usePathname as useFrameworkPathname, useRouter as useFrameworkRouter } from 'next/navigation';
+import { LockedAwareLink, useLockedAwareRouter } from './components/locked-aware-link';
 import { useMemo, type AnchorHTMLAttributes, type ReactNode, type Ref } from 'react';
 
 /** Props for {@link Link}: any anchor attribute except `href`, plus `prefetch` and `replace`. */
@@ -27,9 +27,12 @@ export interface LinkProps extends Omit<AnchorHTMLAttributes<HTMLAnchorElement>,
   children?: ReactNode;
 }
 
-/** An `<a>` that moves inside the store without a full page load. */
+/**
+ * An `<a>` that moves inside the store without a full page load (a full one only into or out of a locked page of a store that
+ * keeps its shopper's session on locked pages).
+ */
 export function Link({ href, prefetch, replace, ...anchor }: LinkProps) {
-  return <NextLink href={href} prefetch={prefetch} replace={replace} {...anchor} />;
+  return <LockedAwareLink href={href} prefetch={prefetch} replace={replace} {...anchor} />;
 }
 
 /** What {@link useRouter} returns. */
@@ -46,12 +49,13 @@ export interface Router {
 /** Move between pages from code — after a form submits, a filter changes, a search runs. */
 export function useRouter(): Router {
   const router = useFrameworkRouter();
+  const moves = useLockedAwareRouter();
   return useMemo(() => ({
-    push: (href: string) => router.push(href),
-    replace: (href: string) => router.replace(href),
+    push: moves.push,
+    replace: moves.replace,
     back: () => router.back(),
     refresh: () => router.refresh(),
-  }), [router]);
+  }), [router, moves]);
 }
 
 /** The current path, e.g. `/medley/shop` — to mark the active menu item. */

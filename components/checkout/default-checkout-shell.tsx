@@ -1,5 +1,6 @@
 'use client';
 import type { JSX } from 'react';
+import { LockedAwareLink } from '../locked-aware-link';
 import type { CheckoutShellProps } from '../../types/theme';
 import { formatMoney } from '../../utils/format';
 import { useHref } from '../../hooks/use-href';
@@ -42,7 +43,7 @@ export function DefaultCheckoutShell({
         <div className="core-checkout core-checkout--page">
           <div className="core-checkout__empty">
             <p>{t('checkout.empty.message')}</p>
-            <a href={href('/')} className="core-checkout__back-link">{t('checkout.empty.browse')}</a>
+            <LockedAwareLink href={href('/')} className="core-checkout__back-link">{t('checkout.empty.browse')}</LockedAwareLink>
           </div>
         </div>
       );
@@ -54,12 +55,12 @@ export function DefaultCheckoutShell({
           {/* Left pane: white — form */}
           <div className="core-checkout__page-form">
             <div className="core-checkout__page-header">
-              <a href={href('/shop')} className="core-checkout__back">
+              <LockedAwareLink href={href('/shop')} className="core-checkout__back">
                 <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" width="14" height="14">
                   <path d="M10 13L5 8l5-5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
                 {t('checkout.page.back')}
-              </a>
+              </LockedAwareLink>
             </div>
             <CheckoutContactSection />
             <section className="core-checkout__section">

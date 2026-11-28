@@ -99,8 +99,10 @@ describe('the user store on a locked-pages store', () => {
     const state = useUserStore.getState();
     expect(state.isAuthenticated).toBe(true);
     expect(state.user).toMatchObject({ first_name: 'Ada', name: 'Ada Obi', avatar: 'https://media.usequeek.com/a.png', email: null, phone: '' });
+    // The old stored shopper is gone, and nothing is written back.
+    expect(localStorage.getItem('queek-storefront-user')).toBeNull();
     state.setUser({ id: 'u9', name: 'X', first_name: 'X', last_name: '', email: 'x@x.com', phone: '1', avatar: null });
-    expect(localStorage.getItem('queek-storefront-user')).toContain('old@x.com');
+    expect(localStorage.getItem('queek-storefront-user')).toBeNull();
     seedLockedShopper(null);
     expect(useUserStore.getState().isAuthenticated).toBe(false);
   });
@@ -124,5 +126,44 @@ describe('postLockedSession', () => {
     vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('offline'); }));
     const client = await import('../sdk/queek-client');
     expect(await client.postLockedSession('token')).toEqual({ status: 0, body: {} });
+  });
+});
+
+describe('nothing an older kit stored stays readable on a locked-pages store', () => {
+  it('the stored shopper (email, phone) is removed on the first locked-mode page, whatever the window', async () => {
+    localStorage.setItem('queek-storefront-user', JSON.stringify({ state: { user: { email: 'old@x.com', phone: '+234' } } }));
+    const { seedLockedShopper } = await import('../stores/user-store');
+    seedLockedShopper(null);
+    expect(localStorage.getItem('queek-storefront-user')).toBeNull();
+  });
+
+  it('the old token keys stay while the adoption window is open (adoption needs them), and go once it is closed', async () => {
+    localStorage.setItem('queek_client_access_token', 'a'); localStorage.setItem('queek_client_refresh_token', 'r');
+    const client = await import('../sdk/queek-client');
+    client.enterLockedPagesMode(PATHS, { adoptionOpen: true });
+    expect(localStorage.getItem('queek_client_refresh_token')).toBe('r');
+    client.enterLockedPagesMode(PATHS, { adoptionOpen: false });
+    expect(localStorage.getItem('queek_client_access_token')).toBeNull();
+    expect(localStorage.getItem('queek_client_refresh_token')).toBeNull();
+  });
+});
+
+describe('LockedAwareLink', () => {
+  it('a plain anchor (full page load) on a locked-pages store; next/link everywhere else', async () => {
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { createElement } = await import('react');
+    vi.doMock('next/link', () => ({ default: (props: { href: string; className?: string; children?: unknown }) => createElement('a', { 'data-next-link': '1', className: props.className, href: props.href }, props.children as never) }));
+    const { LockedAwareLink } = await import('../components/locked-aware-link');
+    const client = await import('../sdk/queek-client');
+    const render = (): string => renderToStaticMarkup(createElement(LockedAwareLink, { href: '/shop', className: 'x', prefetch: false }, 'Shop'));
+    expect(render()).toContain('data-next-link');
+    // A themed page of a locked-pages store: themed → themed stays a client-side move, themed → locked is a full page load.
+    client.enterLockedPagesMode(PATHS, { pageLocked: false, isLockedPath: (href) => href.startsWith('/checkout') });
+    expect(render()).toContain('data-next-link');
+    expect(renderToStaticMarkup(createElement(LockedAwareLink, { href: '/checkout', className: 'x' }, 'Pay'))).toBe('<a class="x" href="/checkout">Pay</a>');
+    // A locked page: every move out of it is a full page load.
+    client.enterLockedPagesMode(PATHS, { pageLocked: true });
+    expect(render()).toBe('<a class="x" href="/shop">Shop</a>');
+    vi.doUnmock('next/link');
   });
 });

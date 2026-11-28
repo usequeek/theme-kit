@@ -90,6 +90,9 @@ export const useUserStore = create<UserState>()(
 
 /** The shopper a locked-pages store's server rendered (null = signed out); storage is never read or written again in this tab. */
 export function seedLockedShopper(shopper: { firstName: string; name: string; avatar: string | null } | null): void {
+  // The shopper details an older kit stored (email, phone, name) are removed on every page of the store: the server's snapshot
+  // replaces them, and nothing a theme could read stays behind.
+  if (!memoryOnly) userStorage.removeItem(STORAGE_KEY);
   memoryOnly = true;
   const current = useUserStore.getState();
   const user: StorefrontUser | null = shopper

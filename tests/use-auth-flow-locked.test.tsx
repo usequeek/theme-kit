@@ -79,8 +79,30 @@ describe('useAuthFlow on a locked-pages store', () => {
     expect(assign).not.toHaveBeenCalled();
   });
 
-  it('return_to is relative only', () => {
-    expect(lockedReturnTo('?return_to=%2Faccount%2Forders')).toBe('/account/orders');
-    for (const bad of ['?return_to=https%3A%2F%2Fevil.example', '?return_to=%2F%2Fevil.example', '?return_to=%2F%5Cevil', '']) expect(lockedReturnTo(bad), bad).toBe('/');
+  it('return_to goes through the one shared validator: relative only, every bypass spelling refused', () => {
+    expect(lockedReturnTo('?return_to=%2Faccount%2Forders%3Ftab%3D1')).toBe('/account/orders?tab=1');
+    const bypasses = [
+      '%2F%09%2Fevil.example', // tab: the URL parser strips it, leaving //evil.example
+      '%2F%0A%2Fevil.example', // newline
+      '%2F%0D%2Fevil.example', // carriage return
+      '%09%2F%2Fevil.example',
+      '%2F%2Fevil.example',
+      '%2F%5Cevil.example', // backslash
+      '%5C%5Cevil.example',
+      '%2F%252f%252fevil.example', // /%2f%2f… resolves protocol-relative
+      '%2F%255cevil.example',
+      '%2F.%2F%2Fevil.example', // /.//evil.example
+      '%2F%252e%252e%2F%2Fevil.example',
+      'https%3A%2F%2Fevil.example',
+      'javascript%3Aalert(1)',
+      'shop',
+      '',
+    ];
+    for (const value of bypasses) {
+      const target = lockedReturnTo(`?return_to=${value}`);
+      expect(new URL(target, 'https://store.test/').origin, value).toBe('https://store.test');
+      expect(target.startsWith('//'), value).toBe(false);
+    }
+    expect(lockedReturnTo('?return_to=%2F%09%2Fevil.example')).toBe('/');
   });
 });

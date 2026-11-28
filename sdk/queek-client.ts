@@ -2,6 +2,7 @@
 
 import { createQueekClient, type QueekClientInstance, type StorageAdapter } from '@usequeek/client-sdk';
 import { triggerReauth } from './error-handler';
+import { isLockedPagesMode, needsHardNavigation, setLockedNavigation } from './locked-navigation';
 import { getActivePlatform } from './platform';
 import { getBrowserMarketId, isMarketPricedPath, withMarketPath } from '../utils/market';
 
@@ -54,8 +55,21 @@ function tokenStorage(): StorageAdapter {
   return lockedPaths ? memoryAdapter : localStorageAdapter;
 }
 
-/** Switch this tab to a locked-pages store's model. Idempotent; the host calls it on every page of such a store. */
-export function enterLockedPagesMode(paths: LockedPagesPaths): void {
+/**
+ * Switch this tab to a locked-pages store's model. Idempotent; the host calls it on every page of such a store. Once the store's
+ * adoption window is closed (`adoptionOpen: false`) an old browser session can no longer be adopted, so the token keys an older
+ * kit stored are removed here, on any page: nothing a theme could read stays behind.
+ */
+export function enterLockedPagesMode(paths: LockedPagesPaths, options: { adoptionOpen?: boolean; pageLocked?: boolean; isLockedPath?: (href: string) => boolean } = {}): void {
+  setLockedNavigation({ pageLocked: options.pageLocked, isLockedPath: options.isLockedPath });
+  if (options.adoptionOpen === false && typeof window !== 'undefined') {
+    try {
+      localStorage.removeItem(ACCESS_KEY);
+      localStorage.removeItem(REFRESH_KEY);
+    } catch {
+      // Storage blocked: nothing was kept there either.
+    }
+  }
   if (lockedPaths && lockedPaths.signIn === paths.signIn && lockedPaths.logout === paths.logout && lockedPaths.session === paths.session) return;
   lockedPaths = { ...paths };
   resetClientCache();
@@ -66,9 +80,7 @@ export function lockedPagesPaths(): LockedPagesPaths | null {
   return lockedPaths;
 }
 
-export function isLockedPagesMode(): boolean {
-  return lockedPaths !== null;
-}
+export { isLockedPagesMode, needsHardNavigation };
 
 /** The locked page's access token (memory only); null signs the client out of the session. */
 export function setMemoryAccessToken(token: string | null): void {

@@ -19,6 +19,9 @@ vi.mock('../sdk/queek-client', () => ({
   getQueekClient: sdk.client,
   setAuthTokens: sdk.tokens,
   QUEEK_AUTH_URL: 'https://auth.example.test',
+  // A store without locked pages (G7): the flows call the API as before.
+  isLockedPagesMode: () => false,
+  postLockedSession: vi.fn(),
 }));
 // Keep Q&A read traffic separate from the shopper write under test.
 const navigate = vi.hoisted(() => ({ to: vi.fn() }));

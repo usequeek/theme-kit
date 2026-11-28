@@ -8,6 +8,7 @@ import { getQueekClient, isLockedPagesMode, postLockedSession, setAuthTokens } f
 import { useAuthModalStore } from '../stores/auth-modal-store';
 import { useUserStore } from '../stores/user-store';
 import { navigateTo } from '../utils/navigate';
+import { safeRelativePath } from '../utils/safe-relative-path';
 
 export type AuthStep =
   | 'email-otp'
@@ -101,12 +102,11 @@ async function lockedSignInStep(action: string, payload: Record<string, unknown>
 }
 
 /**
- * After a locked-pages store's sign-in: back to the page that asked (`return_to`, relative only), a full navigation, so the
- * page loads with its session from the server.
+ * After a locked-pages store's sign-in: back to the page that asked (`return_to`), a full navigation, so the page loads with its
+ * session from the server. The one shared validator (`safeRelativePath`): anything that could leave the store becomes `/`.
  */
 export function lockedReturnTo(search: string): string {
-  const value = new URLSearchParams(search).get('return_to') ?? '/';
-  return value.startsWith('/') && !value.startsWith('//') && !value.includes('\\') ? value : '/';
+  return safeRelativePath(new URLSearchParams(search).get('return_to'));
 }
 
 /**

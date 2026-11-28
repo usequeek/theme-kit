@@ -3,6 +3,7 @@
 import type { CSSProperties, JSX } from 'react';
 import { useRef, useState } from 'react';
 import Link from 'next/link';
+import { LockedAwareLink } from '../locked-aware-link';
 import type { CartShellProps } from '../../types/theme';
 import { useHref } from '../../hooks/use-href';
 import { useThemeStrings } from '../../provider';
@@ -253,8 +254,8 @@ export function DefaultCartShell({
               <span>{t('cart.terms.agree')}<Link href={href('/policies')}>{t('cart.terms.policy')}</Link></span>
             </label>
 
-            {/* A plain <a>: checkout may be a locked page (G7), a full navigation into a fresh document. */}
-            <a
+            {/* Checkout is a locked page on a locked-pages store (G7): a full page load there. */}
+            <LockedAwareLink
               href={href('/checkout')}
               className="core-cart-page__checkout-btn"
               aria-disabled={!agreed}
@@ -266,7 +267,7 @@ export function DefaultCartShell({
                 <circle cx="14" cy="17" r="1" fill="currentColor" />
               </svg>
               {t('cart.checkout.action')}
-            </a>
+            </LockedAwareLink>
             <Link href={href('/shop')} className="core-cart-page__continue-link">{t('cart.summary.continue')}</Link>
           </div>
         </div>
