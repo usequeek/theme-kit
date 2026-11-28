@@ -2,6 +2,7 @@
 
 import { createQueekClient, type QueekClientInstance, type StorageAdapter } from '@usequeek/client-sdk';
 import { triggerReauth } from './error-handler';
+import { isLockedPagesMode, needsHardNavigation, setLockedNavigation } from './locked-navigation';
 import { getActivePlatform } from './platform';
 import { getBrowserMarketId, isMarketPricedPath, withMarketPath } from '../utils/market';
 
@@ -26,6 +27,103 @@ const localStorageAdapter: StorageAdapter = {
   setItem: (key, value) => { if (typeof window !== 'undefined') localStorage.setItem(key, value); },
   removeItem: (key) => { if (typeof window !== 'undefined') localStorage.removeItem(key); },
 };
+
+/**
+ * A locked-pages store (G7): the shopper's session lives in HttpOnly cookies the storefront server alone reads. A locked page
+ * holds a short access token in THIS memory only (never storage, a URL or a channel), fetched from the server's
+ * `/auth/session/token`; a themed page holds none (guest). The refresh token never exists in the browser.
+ */
+export interface LockedPagesPaths {
+  /** The store's sign-in page, with its base path (`/auth/login`, `/fr/auth/login`). */
+  signIn: string;
+  /** The store's sign-out page (`/account/logout`). */
+  logout: string;
+  /** The session handlers' base (`/auth/session`). */
+  session: string;
+}
+
+let lockedPaths: LockedPagesPaths | null = null;
+let memoryAccessToken: string | null = null;
+
+const memoryAdapter: StorageAdapter = {
+  getItem: (key) => (key === ACCESS_KEY ? memoryAccessToken : null),
+  setItem: () => {},
+  removeItem: (key) => { if (key === ACCESS_KEY) memoryAccessToken = null; },
+};
+
+function tokenStorage(): StorageAdapter {
+  return lockedPaths ? memoryAdapter : localStorageAdapter;
+}
+
+/**
+ * Switch this tab to a locked-pages store's model. Idempotent; the host calls it on every page of such a store. Once the store's
+ * adoption window is closed (`adoptionOpen: false`) an old browser session can no longer be adopted, so the token keys an older
+ * kit stored are removed here, on any page: nothing a theme could read stays behind.
+ */
+export function enterLockedPagesMode(paths: LockedPagesPaths, options: { adoptionOpen?: boolean; pageLocked?: boolean; isLockedPath?: (href: string) => boolean } = {}): void {
+  setLockedNavigation({ pageLocked: options.pageLocked, isLockedPath: options.isLockedPath });
+  if (options.adoptionOpen === false && typeof window !== 'undefined') {
+    try {
+      localStorage.removeItem(ACCESS_KEY);
+      localStorage.removeItem(REFRESH_KEY);
+    } catch {
+      // Storage blocked: nothing was kept there either.
+    }
+  }
+  if (lockedPaths && lockedPaths.signIn === paths.signIn && lockedPaths.logout === paths.logout && lockedPaths.session === paths.session) return;
+  lockedPaths = { ...paths };
+  resetClientCache();
+}
+
+/** The locked-pages paths when this tab is on such a store, else null. */
+export function lockedPagesPaths(): LockedPagesPaths | null {
+  return lockedPaths;
+}
+
+export { isLockedPagesMode, needsHardNavigation };
+
+/** The locked page's access token (memory only); null signs the client out of the session. */
+export function setMemoryAccessToken(token: string | null): void {
+  memoryAccessToken = token;
+  resetClientCache();
+}
+
+/** Where a locked-pages store sends a shopper to sign in, coming back to `returnTo` (default: this page). */
+export function lockedSignInHref(mode: 'login' | 'signup' = 'login', returnTo?: string): string {
+  const base = lockedPaths?.signIn ?? '/auth/login';
+  const page = mode === 'signup' ? base.replace(/\/login$/, '/signup') : base;
+  const back = returnTo ?? (typeof window !== 'undefined' ? `${window.location.pathname}${window.location.search}` : '/');
+
+  return `${page}?return_to=${encodeURIComponent(back)}`;
+}
+
+/** The form token a locked page rendered for its calls to the session handlers (`<script type="application/json" id="qk-page">`). */
+export function lockedFormToken(): string {
+  if (typeof document === 'undefined') return '';
+  try {
+    const parsed = JSON.parse(document.getElementById('qk-page')?.textContent ?? '{}') as { form_token?: unknown };
+    return typeof parsed.form_token === 'string' ? parsed.form_token : '';
+  } catch {
+    return '';
+  }
+}
+
+/** One POST to the store's session handler `<action>` with the page's form token. Never throws; `status` 0 = no answer. */
+export async function postLockedSession(action: string, body: Record<string, unknown> = {}): Promise<{ status: number; body: Record<string, unknown> }> {
+  const base = lockedPaths?.session ?? '/auth/session';
+  try {
+    const response = await fetch(`${base}/${action}`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ ...body, form_token: lockedFormToken() }),
+    });
+    const parsed = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+    return { status: response.status, body: parsed ?? {} };
+  } catch {
+    return { status: 0, body: {} };
+  }
+}
 
 /**
  * The SDK's HTTP layer hardcodes `X-Platform: storefront` (auth.js) and writes
@@ -94,7 +192,14 @@ let cachedTokens: string | null = null;
 
 /** The stored token pair, as one comparable value. */
 function storedTokens(): string {
-  return `${localStorageAdapter.getItem(ACCESS_KEY) ?? ''}\n${localStorageAdapter.getItem(REFRESH_KEY) ?? ''}`;
+  const storage = tokenStorage();
+  return `${lockedPaths ? 'locked' : 'stored'}\n${storage.getItem(ACCESS_KEY) ?? ''}\n${storage.getItem(REFRESH_KEY) ?? ''}`;
+}
+
+function resetClientCache(): void {
+  cachedClient = null;
+  cachedSlug = null;
+  cachedTokens = null;
 }
 
 /**
@@ -126,8 +231,8 @@ export function getQueekClient(vendorSlug?: string): QueekClientInstance {
     baseUrl: API_BASE_URL,
     fetch: platformFetch,
     ...(slug ? { vendorSlug: slug } : {}),
-    accessTokenStorage: localStorageAdapter,
-    refreshTokenStorage: localStorageAdapter,
+    accessTokenStorage: tokenStorage(),
+    refreshTokenStorage: tokenStorage(),
     accessTokenStorageKey: ACCESS_KEY,
     refreshTokenStorageKey: REFRESH_KEY,
     onUnauthenticated: ({ path }) => {
@@ -142,6 +247,7 @@ export function getQueekClient(vendorSlug?: string): QueekClientInstance {
 
 /** The customer's current access token, or null when signed out or on the server. For one-off requests outside the SDK; never log it. */
 export function getAccessToken(): string | null {
+  if (lockedPaths) return memoryAccessToken;
   return typeof window !== 'undefined' ? localStorage.getItem(ACCESS_KEY) : null;
 }
 
@@ -164,11 +270,10 @@ export function clientAuthHeaders(vendorSlug?: string): Record<string, string> {
 
 /** Persist tokens from external auth flows (Google OAuth, email-password) and reset the SDK cache. */
 export function setAuthTokens(accessToken: string, refreshToken: string): void {
-  if (typeof window === 'undefined') return;
+  // A locked-pages store never keeps a token in storage: its sessions are sealed by the server.
+  if (typeof window === 'undefined' || lockedPaths) return;
   localStorage.setItem(ACCESS_KEY, accessToken);
   localStorage.setItem(REFRESH_KEY, refreshToken);
   // Reset cache so the next getQueekClient() reads the new tokens from localStorage.
-  cachedClient = null;
-  cachedSlug = null;
-  cachedTokens = null;
+  resetClientCache();
 }

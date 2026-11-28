@@ -3,6 +3,50 @@
 All notable changes to `@usequeek/theme-kit`. See the README for the versioning
 policy. Versions before this file started are in the git tags.
 
+## 0.5.18 - 2026-11-28
+
+### Added
+
+- Locked-pages store mode (G7 S3), used only by stores the storefront serves with locked pages: the shopper's access token is
+  held in memory on locked pages only, sign-in and sign-out are full-page navigations, sign-in steps post to the store's own
+  session handler with the page's form token, and the user store holds only the server-rendered shopper (never storage).
+  New: `isLockedPage()`, `LockedAwareLink` (full page load into and out of locked routes, URL-object hrefs formatted like
+  Next), one `return_to` validator, locked-aware theme navigation. Stores without the flag behave as before.
+
+## 0.5.17 - 2026-11-27
+
+### Changed
+
+- Google sign-in starts on the store's own `/auth/google` route (`<basePath>/auth/google?return_to=<this page>`, relative):
+  `initiateGoogleAuth` navigates there instead of asking the sign-in service for a Google URL with the page's full address as
+  the return. The storefront handler starts Google server-side, keeps the flow's state in an HttpOnly cookie, and Google returns
+  the shopper to the store's `/auth/callback` landing, which redeems the one-time code on the server; no code reaches a themed
+  page or its scripts any more (G7 S1). New export `googleSignInStartHref(basePath, location)`. Needs a storefront that serves
+  `/auth/google`.
+
+## 0.5.16 - 2026-11-26
+
+### Changed
+
+- `logoSrc` renders the smallest copy of the logo that still holds every pixel it can show: at least as tall as the upload or
+  360 px (`LOGO_MAX_CSS_HEIGHT` 120 px x a 3x screen), whichever is less. A square 1024 px JPG logo (118 KB) now renders its
+  480 px `card` copy (23 KB) where it rendered the upload whenever the logo had no `view` copy; a wide wordmark steps up to a
+  taller copy, or keeps the upload, never softer. An upload the API did not measure keeps the `view` copy as before.
+- `buildMediaFrames` marks every frame after the first `lazy: true` (new optional `MediaFrame.lazy`), and `ProductMediaFrame`
+  renders those frames, thumbnails and avatar-sized frames with `loading="lazy"`: a gallery's later photos and slides hidden until
+  their turn no longer download with the product photo. Whatever a page shows first stays eager: the first frame and any frame a
+  theme builds itself (a selected variant's photo, a modal's hero). No `fetchPriority="high"`: measured, it made LCP later.
+- `useProductSections({ enabled })`: with `enabled: false` (a search sheet that has not been opened) the hook reads nothing and
+  returns no sections until it turns true; calling it with no argument behaves as before. A page no longer fetches the whole
+  catalogue in the browser for a closed sheet.
+- `useRelatedProducts(slug, limit?, { fallback }?)`: the `fallback` list (e.g. `{ sort: 'popular', limit: 9 }`) is read only when
+  the related list came back empty, and the hook reports `usedFallback`. A product with related products no longer makes a second
+  request. The list read itself is the new exported `fetchProductList`, shared with `useProducts` so both ask the API the same way.
+
+### Added
+
+- `SearchResultsLoading` (`components/search-loading`, exported from the client entry): shimmer rows for a search sheet's results
+  area while the catalogue is still being read, so a sheet opens at once instead of showing an empty list or "no matches".
 ## Unreleased
 
 ### Added
