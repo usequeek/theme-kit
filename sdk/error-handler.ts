@@ -4,6 +4,8 @@ import { QueekSdkError } from '@usequeek/client-sdk';
 import { useAuthModalStore } from '../stores/auth-modal-store';
 import { useUserStore } from '../stores/user-store';
 import { isReauthSuppressed } from './reauth-guard';
+import { isLockedPagesMode, lockedPagesPaths, lockedSignInHref, setMemoryAccessToken } from './queek-client';
+import { navigateTo } from '../utils/navigate';
 
 /**
  * True when the error is an unauthenticated (401) failure from the API or the
@@ -41,5 +43,13 @@ export function triggerReauth(reason?: string): void {
     console.warn(`[theme-kit] session expired on ${reason}: signing the customer out and opening sign-in.`);
   }
   useUserStore.getState().logout();
+  // A locked-pages store (G7): the session is the server's; a lost one means signing in again on the store's own sign-in page,
+  // a full navigation (never a modal over a themed page). Already there: nothing to do.
+  if (isLockedPagesMode()) {
+    setMemoryAccessToken(null);
+    const signIn = lockedPagesPaths()?.signIn ?? '/auth/login';
+    if (typeof window !== 'undefined' && window.location.pathname !== signIn) navigateTo(lockedSignInHref('login'));
+    return;
+  }
   useAuthModalStore.getState().open('login');
 }
