@@ -3,6 +3,16 @@
 All notable changes to `@usequeek/theme-kit`. See the README for the versioning
 policy. Versions before this file started are in the git tags.
 
+## 0.5.18 - 2026-11-28
+
+### Added
+
+- Locked-pages store mode (G7 S3), used only by stores the storefront serves with locked pages: the shopper's access token is
+  held in memory on locked pages only, sign-in and sign-out are full-page navigations, sign-in steps post to the store's own
+  session handler with the page's form token, and the user store holds only the server-rendered shopper (never storage).
+  New: `isLockedPage()`, `LockedAwareLink` (full page load into and out of locked routes, URL-object hrefs formatted like
+  Next), one `return_to` validator, locked-aware theme navigation. Stores without the flag behave as before.
+
 ## 0.5.17 - 2026-11-27
 
 ### Changed
