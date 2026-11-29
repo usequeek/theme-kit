@@ -23,6 +23,24 @@ export async function getRequestOrigin(): Promise<string | undefined> {
   return `${proto}://${host}`;
 }
 
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
+
+/**
+ * The host the visitor asked for. A standalone server bound to a loopback address proxies its own rewrites back to itself with
+ * `Host: localhost:<port>` and the visitor's host in `x-forwarded-host`; that header is read on such a loopback hop only, so a
+ * request from outside (which always carries its public host) cannot pose as another host with it. A store on its own host then
+ * keeps an empty base path on that hop too, instead of `/<vendor>` (which made links that a store's own pages classify wrongly).
+ */
+function visitorHost(h: { get(name: string): string | null }): string | null {
+  const host = h.get('host');
+  if (!host) return null;
+  const hostname = host.replace(/:\d+$/, '').toLowerCase();
+  if (!LOOPBACK_HOSTS.has(hostname)) return host;
+  const forwarded = h.get('x-forwarded-host')?.split(',')[0]?.trim();
+
+  return forwarded || host;
+}
+
 /**
  * Absolute store base URL for the current request — the single source of truth
  * for the subdomain-vs-path `basePath` resolution (subdomain/custom-domain
@@ -34,11 +52,12 @@ export async function getRequestOrigin(): Promise<string | undefined> {
  * primary one (see `STOREFRONT_LEGACY_DOMAINS`).
  */
 export async function resolveStoreBaseUrl(vendor: string): Promise<string | null> {
-  const origin = await getRequestOrigin();
-  if (!origin) return null;
-
   const h = await headers();
-  const host = h.get('host')?.split(':')[0] ?? '';
+  const publicHost = visitorHost(h);
+  if (!publicHost) return null;
+  const proto = h.get('x-forwarded-proto') ?? (publicHost.includes('localhost') ? 'http' : 'https');
+  const origin = `${proto}://${publicHost}`;
+  const host = publicHost.split(':')[0] ?? '';
   const isSubdomain = !!(
     resolveSubdomainVendorSlug(host) ??
     resolveCustomDomainVendorSlug(host) ??
