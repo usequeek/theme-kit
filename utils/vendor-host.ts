@@ -172,7 +172,9 @@ export function resolveCustomDomainVendorSlug(hostname: string): string | null {
 /**
  * What `resolve-by-host` said about a host. Three answers, never two:
  *
- *  - `store`      a store lives on this host (`slug`);
+ *  - `store`      a store lives on this host (`slug`). `redirect_to` is set only when the API says the host is a custom
+ *                 domain whose store's plan no longer serves custom domains: the store's Queek address (an origin, no
+ *                 path), where the host app sends the visitor;
  *  - `not-store`  DEFINITELY no store: the API answered 200, `status: 'success'` and `data.slug: null`;
  *  - `unknown`    the API did not answer usefully: 404 (the API never sends one for a host), 429, 5xx, any
  *                 other status, a timeout, a
@@ -182,7 +184,7 @@ export function resolveCustomDomainVendorSlug(hostname: string): string | null {
  * must fail open (render as before) and never be remembered.
  */
 export type HostLookup =
-  | { kind: 'store'; slug: string }
+  | { kind: 'store'; slug: string; redirect_to?: string }
   | { kind: 'not-store' }
   | {
       kind: 'unknown';
@@ -254,7 +256,7 @@ export async function lookupStoreByHost(hostname: string, options: LookupStoreBy
       return { kind: 'unknown' };
     }
 
-    const payload = (await response.json()) as { status?: unknown; data?: { slug?: unknown } } | null;
+    const payload = (await response.json()) as { status?: unknown; data?: { slug?: unknown; redirect_to?: unknown } } | null;
     const data = payload?.data;
     if (!data || typeof data !== 'object' || !('slug' in data)) {
       // 200 without the field the API always sends (a CDN or captive page in front of it):
@@ -263,9 +265,10 @@ export async function lookupStoreByHost(hostname: string, options: LookupStoreBy
       return { kind: 'unknown' };
     }
 
-    const { slug } = data;
+    const { slug, redirect_to } = data;
     if (typeof slug === 'string' && slug !== '') {
-      return { kind: 'store', slug };
+      // Only a non-empty string is a target; anything else (absent, null, a number) is no redirect.
+      return typeof redirect_to === 'string' && redirect_to !== '' ? { kind: 'store', slug, redirect_to } : { kind: 'store', slug };
     }
 
     // The one definite "no": the API's own success envelope carrying a null slug.
@@ -347,6 +350,8 @@ export interface VendorHostResolution {
    * every case where no lookup was made (no host, no API URL).
    */
   outcome: HostLookup['kind'];
+  /** The lookup's `redirect_to`, when it was a `store` answer that carried one: the store's Queek address for a custom domain whose plan lapsed. */
+  redirect_to?: string;
 }
 
 /**
@@ -370,7 +375,7 @@ export async function resolveVendorHost(options: {
 
   if (subdomainSlug) {
     const found = await lookup(hostname);
-    if (found.kind === 'store') return { slug: found.slug, outcome: 'store' };
+    if (found.kind === 'store') return storeResolution(found);
     // Unknown: the label is trusted, exactly as before the check existed.
     if (found.kind === 'unknown') return { slug: subdomainSlug, outcome: 'unknown' };
 
@@ -387,7 +392,12 @@ export async function resolveVendorHost(options: {
   }
 
   const found = await lookup(hostname);
-  if (found.kind === 'store') return { slug: found.slug, outcome: 'store' };
+  if (found.kind === 'store') return storeResolution(found);
 
   return { slug: options.searchVendor, outcome: found.kind };
+}
+
+/** A `store` answer as a resolution: the slug, plus `redirect_to` only when the answer had one (the key is absent otherwise). */
+function storeResolution(found: Extract<HostLookup, { kind: 'store' }>): VendorHostResolution {
+  return found.redirect_to ? { slug: found.slug, outcome: 'store', redirect_to: found.redirect_to } : { slug: found.slug, outcome: 'store' };
 }
