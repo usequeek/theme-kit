@@ -5,8 +5,9 @@ import { useState, useCallback, useEffect, useSyncExternalStore } from 'react';
 import { useIsThemePreview, useStorefront, useStorefrontLocale, useThemeStrings } from '../provider';
 import { useUserStore } from '../stores/user-store';
 import { useAuthModalStore } from '../stores/auth-modal-store';
-import { getQueekClient } from '../sdk/queek-client';
+import { canActAsShopper, getQueekClient, isLockedPagesMode, lockedActionHref } from '../sdk/queek-client';
 import { formatCount } from '../utils/format';
+import { navigateTo } from '../utils/navigate';
 import { Image } from '../components/image';
 import { useFooterInView } from '../hooks/use-footer-in-view';
 
@@ -111,7 +112,8 @@ export function FollowCard({ display }: { display?: 'floating' | 'inline' } = {}
   // Check follow status when user is logged in
   useEffect(() => {
     if (!shows) return;
-    if (isThemePreview || !user || !vendor.slug) {
+    // A themed page of a locked-pages store (G7) holds no token: the shopper's follow state is read on the follow page itself.
+    if (isThemePreview || !user || !vendor.slug || !canActAsShopper()) {
       setChecked(true);
       return;
     }
@@ -139,6 +141,12 @@ export function FollowCard({ display }: { display?: 'floating' | 'inline' } = {}
   const handleFollow = useCallback(async () => {
     if (isThemePreview) {
       setPreviewMessage(true);
+      return;
+    }
+    // A locked-pages store (G7): following acts as the shopper, which a themed page cannot; the store's follow page confirms it
+    // (signing in first when needed) and comes back here.
+    if (isLockedPagesMode() && !canActAsShopper()) {
+      navigateTo(lockedActionHref('follow', { consent: shareContact ? '1' : '0' }));
       return;
     }
     if (!user) {

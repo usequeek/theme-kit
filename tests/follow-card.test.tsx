@@ -11,6 +11,10 @@ const sdk = vi.hoisted(() => ({
 
 vi.mock('../sdk/queek-client', () => ({
   getQueekClient: () => ({ get: sdk.get, post: sdk.post }),
+  // A store without locked pages (G7): the card acts as the shopper as before.
+  canActAsShopper: () => true,
+  isLockedPagesMode: () => false,
+  lockedActionHref: () => '',
 }));
 vi.mock('../stores/user-store', () => ({
   useUserStore: (select: (s: { user: unknown }) => unknown) => select({ user: sdk.user }),

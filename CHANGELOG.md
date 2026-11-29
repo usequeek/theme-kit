@@ -3,6 +3,25 @@
 All notable changes to `@usequeek/theme-kit`. See the README for the versioning
 policy. Versions before this file started are in the git tags.
 
+## 0.5.21 - 2026-11-29
+
+### Added
+
+- Locked-pages stores (G7 S4/S6), used only by stores the storefront serves with locked pages:
+  - `canActAsShopper()`: whether this page can act as the signed-in shopper (always on other stores; on a locked-pages store only a
+    locked page that booted its token).
+  - `lockedActionHref(action, params, returnTo?)` and `LockedPagesPaths.actions`: the store's locked page that confirms a shopper
+    action started on a themed page (`follow`, `question`), with the way back.
+  - `setLockedTokenRenewer(fn)` / `renewLockedToken()`: a locked page's 401 asks the server once for a fresh token (concurrent
+    401s share one attempt) before the session is given up.
+
+### Changed
+
+- Locked-pages stores only: the follow card and the product questions block start their action on the store's locked action page
+  from a themed page (no follow status read, no follow or question call from a page that holds no token). A 401 on a themed page
+  never signs a known signed-in shopper out or sends them to sign in (the page holds no token by design). Stores without the flag
+  behave as before.
+
 ## 0.5.20 - 2026-11-29
 
 ### Added

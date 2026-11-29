@@ -40,6 +40,11 @@ export interface LockedPagesPaths {
   logout: string;
   /** The session handlers' base (`/auth/session`). */
   session: string;
+  /**
+   * The store's action pages' base (`/account/actions`, `/fr/account/actions`): a themed page holds no token, so a shopper action
+   * started there (follow the store, ask a question) is confirmed on its own locked page. Absent: `/account/actions`.
+   */
+  actions?: string;
 }
 
 let lockedPaths: LockedPagesPaths | null = null;
@@ -70,7 +75,7 @@ export function enterLockedPagesMode(paths: LockedPagesPaths, options: { adoptio
       // Storage blocked: nothing was kept there either.
     }
   }
-  if (lockedPaths && lockedPaths.signIn === paths.signIn && lockedPaths.logout === paths.logout && lockedPaths.session === paths.session) return;
+  if (lockedPaths && lockedPaths.signIn === paths.signIn && lockedPaths.logout === paths.logout && lockedPaths.session === paths.session && lockedPaths.actions === paths.actions) return;
   lockedPaths = { ...paths };
   resetClientCache();
 }
@@ -95,6 +100,48 @@ export function lockedSignInHref(mode: 'login' | 'signup' = 'login', returnTo?: 
   const back = returnTo ?? (typeof window !== 'undefined' ? `${window.location.pathname}${window.location.search}` : '/');
 
   return `${page}?return_to=${encodeURIComponent(back)}`;
+}
+
+/**
+ * Whether this page can act as the signed-in shopper: always on a store without locked pages; on a locked-pages store only a locked
+ * page that booted its token. A themed page of such a store holds none, so a call needing the shopper must not go out from it (it
+ * would answer 401); the action goes to its locked page instead (`lockedActionHref`).
+ */
+export function canActAsShopper(): boolean {
+  return lockedPaths === null || memoryAccessToken !== null;
+}
+
+/**
+ * The locked page that confirms a shopper action started on a themed page (`follow`, `question`), with its own values and the way
+ * back (`return_to`, default: this page). The proxy sends a shopper without a session to sign in first and back to it.
+ */
+export function lockedActionHref(action: 'follow' | 'question', params: Record<string, string> = {}, returnTo?: string): string {
+  const base = lockedPaths?.actions ?? '/account/actions';
+  const back = returnTo ?? (typeof window !== 'undefined' ? `${window.location.pathname}${window.location.search}` : '/');
+  const query = new URLSearchParams({ ...params, return_to: back });
+
+  return `${base}/${action}?${query.toString()}`;
+}
+
+let tokenRenewer: (() => Promise<boolean>) | null = null;
+let renewing: Promise<boolean> | null = null;
+
+/**
+ * The locked page's way to get a fresh token from the server (its session boot registers it). A 401 on a locked page calls it ONCE
+ * before giving up on the session: the token may have expired between renewals (a sleeping laptop, a slow tab).
+ */
+export function setLockedTokenRenewer(renew: (() => Promise<boolean>) | null): void {
+  tokenRenewer = renew;
+}
+
+/** Renew the locked page's token once (concurrent callers share one attempt). False when there is no renewer or it failed. */
+export function renewLockedToken(): Promise<boolean> {
+  if (!tokenRenewer) return Promise.resolve(false);
+  if (!renewing) {
+    renewing = tokenRenewer().catch(() => false).finally(() => { renewing = null; });
+  }
+
+  return renewing;
 }
 
 /** The form token a locked page rendered for its calls to the session handlers (`<script type="application/json" id="qk-page">`). */

@@ -4,7 +4,8 @@ import { QueekSdkError } from '@usequeek/client-sdk';
 import { useAuthModalStore } from '../stores/auth-modal-store';
 import { useUserStore } from '../stores/user-store';
 import { isReauthSuppressed } from './reauth-guard';
-import { isLockedPagesMode, lockedPagesPaths, lockedSignInHref, setMemoryAccessToken } from './queek-client';
+import { canActAsShopper, isLockedPagesMode, lockedPagesPaths, lockedSignInHref, renewLockedToken, setMemoryAccessToken } from './queek-client';
+import { isLockedPage } from './locked-navigation';
 import { navigateTo } from '../utils/navigate';
 
 /**
@@ -39,17 +40,40 @@ export function triggerReauth(reason?: string): void {
     console.warn(`[theme-kit] a request lost its session (${reason ?? 'unknown request'}), but sign-in is in progress, so the customer was not signed out.`);
     return;
   }
+  if (isLockedPagesMode()) {
+    // A themed page of a locked-pages store holds no token by design (G7 §2.6): a 401 there says nothing about the server session of
+    // a shopper it knows is signed in, so it never signs them out or sends them to sign in (that would loop back here).
+    if (!isLockedPage() && !canActAsShopper() && useUserStore.getState().user) {
+      console.warn(`[theme-kit] ${reason ?? 'a request'} needs the shopper, and this page holds no session: it was not sent as them.`);
+      return;
+    }
+    // A locked page: its token may have expired between renewals. Ask the server once for a fresh one before giving up.
+    if (isLockedPage()) {
+      void renewLockedToken().then((renewed) => {
+        if (!renewed) lockedSignOut(reason);
+      });
+      return;
+    }
+    lockedSignOut(reason);
+    return;
+  }
   if (reason) {
     console.warn(`[theme-kit] session expired on ${reason}: signing the customer out and opening sign-in.`);
   }
   useUserStore.getState().logout();
-  // A locked-pages store (G7): the session is the server's; a lost one means signing in again on the store's own sign-in page,
-  // a full navigation (never a modal over a themed page). Already there: nothing to do.
-  if (isLockedPagesMode()) {
-    setMemoryAccessToken(null);
-    const signIn = lockedPagesPaths()?.signIn ?? '/auth/login';
-    if (typeof window !== 'undefined' && window.location.pathname !== signIn) navigateTo(lockedSignInHref('login'));
-    return;
-  }
   useAuthModalStore.getState().open('login');
+}
+
+/**
+ * A locked-pages store's lost session: the session is the server's, so signing in again happens on the store's own sign-in page, a
+ * full navigation (never a modal over a themed page). Already there: nothing to do.
+ */
+function lockedSignOut(reason?: string): void {
+  if (reason) {
+    console.warn(`[theme-kit] session expired on ${reason}: signing the customer out and opening sign-in.`);
+  }
+  useUserStore.getState().logout();
+  setMemoryAccessToken(null);
+  const signIn = lockedPagesPaths()?.signIn ?? '/auth/login';
+  if (typeof window !== 'undefined' && window.location.pathname !== signIn) navigateTo(lockedSignInHref('login'));
 }
