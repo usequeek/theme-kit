@@ -3,6 +3,17 @@
 All notable changes to `@usequeek/theme-kit`. See the README for the versioning
 policy. Versions before this file started are in the git tags.
 
+## 0.5.20 - 2026-11-29
+
+### Added
+
+- `lookupStoreByHost`: a `store` answer carries the API's optional `redirect_to` (`{ kind: 'store', slug, redirect_to? }`). The
+  API sets it only on a custom domain whose store's plan no longer serves custom domains: the store's Queek address (an
+  origin, no path). A host app sends the visitor there, keeping the path and query. Absent (the key is not on the answer at all)
+  for every other host, so nothing changes for a store that serves its own domain.
+- `resolveVendorHost` hands the same `redirect_to` on its resolution (`{ slug, outcome: 'store', redirect_to? }`), so a host app
+  that already resolves the store reads it without a second lookup.
+
 ## 0.5.19 - 2026-11-28
 
 ### Added
