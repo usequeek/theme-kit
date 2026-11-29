@@ -126,7 +126,7 @@ describe('shopper actions on a themed page of a locked-pages store', () => {
   }
 
   it('Follow goes to the follow page with the consent choice (no status read, no follow call)', async () => {
-    const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }));
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response('{}', { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
     const client = await import('../sdk/queek-client');
     const { seedLockedShopper } = await import('../stores/user-store');
@@ -145,7 +145,8 @@ describe('shopper actions on a themed page of a locked-pages store', () => {
     const client = await import('../sdk/queek-client');
     client.enterLockedPagesMode(PATHS, { pageLocked: false });
     const { CoreProductQaBlock } = await import('../shared-blocks/product-qa');
-    await storefront(<CoreProductQaBlock {...({ product_slug: 'mug', title: 'Questions' } as never)} />);
+    const qa = { product_slug: 'mug', title: 'Questions' } as unknown as Parameters<typeof CoreProductQaBlock>[0];
+    await storefront(<CoreProductQaBlock {...qa} />);
     await act(async () => { (host.querySelector('.core-block-product-qa__ask-btn') as HTMLButtonElement).click(); });
     expect(assign).toHaveBeenCalledWith('/fr/account/actions/question?product=mug&return_to=%2Ffr%2Fproducts%2Fmug%3Fref%3Dhome');
   });
