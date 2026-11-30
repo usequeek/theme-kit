@@ -1,6 +1,7 @@
 name: Publish
 
-# Tags are the release: `git tag v0.1.6 && git push origin main --tags`.
+# Tags are the release: `git tag v0.1.6 && git push origin main --tags`. A prerelease tag (v0.6.0-liquid.0) publishes under
+# its identifier as the dist-tag (`liquid`), never `latest`.
 # The workflow re-runs every gate, then publishes the exact source it verified.
 # Publishes through npm trusted publishing (OIDC): no token is stored.
 # The package's Trusted Publisher on npmjs.com names this workflow file.
@@ -48,5 +49,30 @@ jobs:
             exit 1
           fi
 
+      # A plain version (0.5.21) publishes to `latest`, as always. A prerelease (0.6.0-liquid.0) publishes under its
+      # identifier (`liquid`), so a host that pins ^0.5.x, or reads `latest`, never receives it.
+      - name: Dist-tag
+        id: dist_tag
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          case "$version" in
+            *-*) pre="${version#*-}"; tag="${pre%%.*}" ;;
+            *) tag=latest ;;
+          esac
+          if [ "$tag" != latest ] && ! printf '%s' "$tag" | grep -Eq '^[a-z][a-z0-9-]*$'; then
+            echo "::error::prerelease ${version}: its identifier '${tag}' is not a usable dist-tag (start with a letter: 0.6.0-liquid.0)."
+            exit 1
+          fi
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "${version} publishes under dist-tag ${tag}"
+
+      - name: A prerelease never lands on latest
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if [ "$version" != "${version%%-*}" ] && [ "${{ steps.dist_tag.outputs.tag }}" = latest ]; then
+            echo "::error::${version} is a prerelease and would publish to latest."
+            exit 1
+          fi
+
       - name: Publish
-        run: npm publish --provenance --access public
+        run: npm publish --provenance --access public --tag "${{ steps.dist_tag.outputs.tag }}"
