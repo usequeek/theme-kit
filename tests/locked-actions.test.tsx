@@ -125,7 +125,7 @@ describe('shopper actions on a themed page of a locked-pages store', () => {
     });
   }
 
-  it('Follow goes to the follow page with the consent choice (no status read, no follow call)', async () => {
+  it('Follow goes to the follow page, never carrying the consent choice in the address (no status read, no follow call)', async () => {
     const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response('{}', { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
     const client = await import('../sdk/queek-client');
@@ -136,7 +136,7 @@ describe('shopper actions on a themed page of a locked-pages store', () => {
     await storefront(<FollowCard />);
     await act(async () => { (host.querySelector('.core-follow-card__checkbox') as HTMLInputElement).click(); });
     await act(async () => { (host.querySelector('.core-follow-card__btn') as HTMLButtonElement).click(); });
-    expect(assign).toHaveBeenCalledWith('/fr/account/actions/follow?consent=1&return_to=%2Ffr%2Fproducts%2Fmug%3Fref%3Dhome');
+    expect(assign).toHaveBeenCalledWith('/fr/account/actions/follow?return_to=%2Ffr%2Fproducts%2Fmug%3Fref%3Dhome');
     expect(fetchMock.mock.calls.filter((c) => String(c[0]).includes('/follow'))).toEqual([]);
   });
 

@@ -144,9 +144,10 @@ export function FollowCard({ display }: { display?: 'floating' | 'inline' } = {}
       return;
     }
     // A locked-pages store (G7): following acts as the shopper, which a themed page cannot; the store's follow page confirms it
-    // (signing in first when needed) and comes back here.
+    // (signing in first when needed) and comes back here. The contact opt-in is never carried in the address: the shopper ticks it
+    // on that page (a link could otherwise arrive pre-ticked).
     if (isLockedPagesMode() && !canActAsShopper()) {
-      navigateTo(lockedActionHref('follow', { consent: shareContact ? '1' : '0' }));
+      navigateTo(lockedActionHref('follow'));
       return;
     }
     if (!user) {

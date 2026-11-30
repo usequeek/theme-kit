@@ -202,11 +202,34 @@ describe('resolveStoreBaseUrl', () => {
   });
 
   it("a loopback server's own rewrite hop keeps the visitor's store host (no /<vendor> base path); outside requests never can", async () => {
-    expect(await baseUrl('localhost:39001', 'acme', { 'x-forwarded-host': 'acme.localhost:39001' })).toBe('https://acme.localhost:39001');
-    expect(await baseUrl('127.0.0.1:39001', 'acme', { 'x-forwarded-host': 'acme.localhost:39001' })).toBe('https://acme.localhost:39001');
-    // A public host is never replaced by the header.
-    expect(await baseUrl('other.queek.com.ng', 'acme', { 'x-forwarded-host': 'acme.queek.com.ng' })).toBe('https://other.queek.com.ng');
-    // Path-based access on localhost (no forwarded host) is unchanged.
-    expect(await baseUrl('localhost:3001', 'acme')).toBe('https://localhost:3001/acme');
+    vi.stubEnv('HOSTNAME', '127.0.0.1');
+    try {
+      expect(await baseUrl('localhost:39001', 'acme', { 'x-forwarded-host': 'acme.localhost:39001' })).toBe('https://acme.localhost:39001');
+      expect(await baseUrl('127.0.0.1:39001', 'acme', { 'x-forwarded-host': 'acme.localhost:39001' })).toBe('https://acme.localhost:39001');
+      // A public host is never replaced by the header.
+      expect(await baseUrl('other.queek.com.ng', 'acme', { 'x-forwarded-host': 'acme.queek.com.ng' })).toBe('https://other.queek.com.ng');
+      // Path-based access on localhost (no forwarded host) is unchanged.
+      expect(await baseUrl('localhost:3001', 'acme')).toBe('https://localhost:3001/acme');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('reads the forwarded host only on a server bound to a loopback address (the storefront\'s rewrite-hop rule)', async () => {
+    // Production binds every interface: a loopback Host there is never a rewrite hop, so the header is never read.
+    for (const bound of ['0.0.0.0', '', 'a1b2c3d4e5f6']) {
+      vi.stubEnv('HOSTNAME', bound);
+      try {
+        expect(await baseUrl('localhost:3000', 'acme', { 'x-forwarded-host': 'acme.queek.com.ng' }), bound).toBe('https://localhost:3000/acme');
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    }
+    vi.stubEnv('HOSTNAME', 'localhost');
+    try {
+      expect(await baseUrl('localhost:3000', 'acme', { 'x-forwarded-host': 'acme.localhost:3000' })).toBe('https://acme.localhost:3000');
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

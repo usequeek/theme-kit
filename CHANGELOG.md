@@ -19,9 +19,11 @@ policy. Versions before this file started are in the git tags.
 
 - `resolveStoreBaseUrl`: on a loopback rewrite hop (a standalone server bound to `127.0.0.1` proxying its own rewrite, `Host:
   localhost:<port>`), the visitor's host comes from `x-forwarded-host`, so a store on its own host keeps an empty base path there
-  too. A public host is never replaced by the header; nothing changes for a server bound to `0.0.0.0`.
+  too. The header is read only when the Host is loopback AND the server is bound to a loopback address (`HOSTNAME`), the
+  storefront's own rewrite-hop rule. A public host is never replaced by the header; nothing changes for a server bound to `0.0.0.0`.
 - Locked-pages stores only: the follow card and the product questions block start their action on the store's locked action page
-  from a themed page (no follow status read, no follow or question call from a page that holds no token). A 401 on a themed page
+  from a themed page (no follow status read, no follow or question call from a page that holds no token). The follow page's
+  contact opt-in is never carried in its address: the shopper ticks it there. A 401 on a themed page
   never signs a known signed-in shopper out or sends them to sign in (the page holds no token by design). Stores without the flag
   behave as before.
 
