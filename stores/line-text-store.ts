@@ -1,6 +1,7 @@
 'use client';
 
-import { create } from 'zustand';
+import { createStore } from 'zustand/vanilla';
+import { bindStore } from './bind-store';
 import { isBlankText } from '../utils/blank-text';
 
 /** The longest text a line field may carry. Mirrors the platform limit. */
@@ -140,7 +141,7 @@ function withEntry(
  * deliberately not persisted: a reload starts empty, and only the cart lines
  * (which already carry the text) are kept.
  */
-export const useLineTextStore = create<LineTextState>()((set, get) => ({
+export const lineTextStore = createStore<LineTextState>()((set, get) => ({
   entries: {},
   registerLineText: (shopId, productId, fields, owner) => {
     const entryKey = lineTextKey(shopId, productId);
@@ -195,6 +196,11 @@ export const useLineTextStore = create<LineTextState>()((set, get) => ({
   },
 }));
 
+/** The React hook over `lineTextStore`: the same store (zustand's `create` is `createStore` + this), so `useLineTextStore.getState()` is
+ *  `lineTextStore.getState()`. Code that must not load React (the standalone Liquid page) imports `lineTextStore`; this line is pure, so a
+ *  bundle that never reads `useLineTextStore` drops it, and React with it. */
+export const useLineTextStore = /* @__PURE__ */ bindStore(lineTextStore);
+
 /**
  * The cleaned text for a product line: trimmed, control characters stripped and
  * cut to each field's `maxLength` in code points. A product with nothing
@@ -202,7 +208,7 @@ export const useLineTextStore = create<LineTextState>()((set, get) => ({
  * text at all.
  */
 export function readLineText(shopId: string, productId: string): ReadLineText {
-  const entry = useLineTextStore.getState().entries[lineTextKey(shopId, productId)];
+  const entry = lineTextStore.getState().entries[lineTextKey(shopId, productId)];
   const result: ReadLineText = { properties: {}, labels: {}, missingRequired: [] };
 
   if (!entry) {

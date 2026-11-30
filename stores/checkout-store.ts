@@ -1,6 +1,7 @@
 'use client';
 
-import { create } from 'zustand';
+import { createStore } from 'zustand/vanilla';
+import { bindStore } from './bind-store';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { platformScopedStorage } from '../sdk/platform';
 
@@ -90,7 +91,7 @@ interface CheckoutState {
   reset: () => void;
 }
 
-export const useCheckoutStore = create<CheckoutState>()(
+export const checkoutStore = createStore<CheckoutState>()(
   persist(
     (set) => ({
       deliveryMode: null,
@@ -165,3 +166,8 @@ export const useCheckoutStore = create<CheckoutState>()(
     },
   ),
 );
+
+/** The React hook over `checkoutStore`: the same store (zustand's `create` is `createStore` + this), so `useCheckoutStore.getState()` is
+ *  `checkoutStore.getState()`. Code that must not load React (the standalone Liquid page) imports `checkoutStore`; this line is pure, so a
+ *  bundle that never reads `useCheckoutStore` drops it, and React with it. */
+export const useCheckoutStore = /* @__PURE__ */ bindStore(checkoutStore);

@@ -1,6 +1,7 @@
 'use client';
 
-import { create } from 'zustand';
+import { createStore } from 'zustand/vanilla';
+import { bindStore } from './bind-store';
 import { isLockedPagesMode, lockedSignInHref } from '../sdk/queek-client';
 import { navigateTo } from '../utils/navigate';
 
@@ -16,7 +17,7 @@ interface AuthModalState {
  * On a locked-pages store (G7) there is no modal: `open()` is a full navigation to the store's own sign-in page, which brings the
  * shopper back here.
  */
-export const useAuthModalStore = create<AuthModalState>()((set) => ({
+export const authModalStore = createStore<AuthModalState>()((set) => ({
   isOpen: false,
   mode: 'login',
   open: (mode = 'login') => {
@@ -28,3 +29,8 @@ export const useAuthModalStore = create<AuthModalState>()((set) => ({
   },
   close: () => set({ isOpen: false }),
 }));
+
+/** The React hook over `authModalStore`: the same store (zustand's `create` is `createStore` + this), so `useAuthModalStore.getState()` is
+ *  `authModalStore.getState()`. Code that must not load React (the standalone Liquid page) imports `authModalStore`; this line is pure, so a
+ *  bundle that never reads `useAuthModalStore` drops it, and React with it. */
+export const useAuthModalStore = /* @__PURE__ */ bindStore(authModalStore);

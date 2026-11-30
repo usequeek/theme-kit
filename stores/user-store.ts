@@ -1,6 +1,7 @@
 'use client';
 
-import { create } from 'zustand';
+import { createStore } from 'zustand/vanilla';
+import { bindStore } from './bind-store';
 import { createJSONStorage, persist } from 'zustand/middleware';
 
 export interface StorefrontUser {
@@ -69,7 +70,7 @@ const userStorage = {
   removeItem: (name: string): void => { if (typeof window !== 'undefined') localStorage.removeItem(name); },
 };
 
-export const useUserStore = create<UserState>()(
+export const userStore = createStore<UserState>()(
   persist(
     (set) => ({
       user: null,
@@ -88,18 +89,23 @@ export const useUserStore = create<UserState>()(
   ),
 );
 
+/** The React hook over `userStore`: the same store (zustand's `create` is `createStore` + this), so `useUserStore.getState()` is
+ *  `userStore.getState()`. Code that must not load React (the standalone Liquid page) imports `userStore`; this line is pure, so a
+ *  bundle that never reads `useUserStore` drops it, and React with it. */
+export const useUserStore = /* @__PURE__ */ bindStore(userStore);
+
 /** The shopper a locked-pages store's server rendered (null = signed out); storage is never read or written again in this tab. */
 export function seedLockedShopper(shopper: { firstName: string; name: string; avatar: string | null } | null): void {
   // The shopper details an older kit stored (email, phone, name) are removed on every page of the store: the server's snapshot
   // replaces them, and nothing a theme could read stays behind.
   if (!memoryOnly) userStorage.removeItem(STORAGE_KEY);
   memoryOnly = true;
-  const current = useUserStore.getState();
+  const current = userStore.getState();
   const user: StorefrontUser | null = shopper
     ? { id: '', name: shopper.name, first_name: shopper.firstName, last_name: '', email: null, phone: '', avatar: shopper.avatar, profile_complete: true }
     : null;
   if (JSON.stringify(current.user) === JSON.stringify(user) && current.isAuthenticated === (user !== null)) return;
-  useUserStore.setState({ user, isAuthenticated: user !== null });
+  userStore.setState({ user, isAuthenticated: user !== null });
 }
 
 // Cross-tab sync: when another tab logs in or out, rehydrate this tab
@@ -107,7 +113,7 @@ export function seedLockedShopper(shopper: { firstName: string; name: string; av
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (event) => {
     if (event.key === STORAGE_KEY && !memoryOnly) {
-      void useUserStore.persist.rehydrate();
+      void userStore.persist.rehydrate();
     }
   });
 }

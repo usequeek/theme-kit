@@ -1,6 +1,7 @@
 'use client';
 
-import { create } from 'zustand';
+import { createStore } from 'zustand/vanilla';
+import { bindStore } from './bind-store';
 
 export interface Toast {
   id: string;
@@ -27,7 +28,7 @@ function makeId(): string {
 
 const MAX_TOASTS = 3;
 
-export const useToastStore = create<ToastState>((set) => ({
+export const toastStore = createStore<ToastState>((set) => ({
   toasts: [],
   show: (toast) => {
     const id = makeId();
@@ -37,10 +38,15 @@ export const useToastStore = create<ToastState>((set) => ({
   dismiss: (id) => set((state) => ({ toasts: state.toasts.filter((t) => t.id !== id) })),
 }));
 
+/** The React hook over `toastStore`: the same store (zustand's `create` is `createStore` + this), so `useToastStore.getState()` is
+ *  `toastStore.getState()`. Code that must not load React (the standalone Liquid page) imports `toastStore`; this line is pure, so a
+ *  bundle that never reads `useToastStore` drops it, and React with it. */
+export const useToastStore = /* @__PURE__ */ bindStore(toastStore);
+
 /**
  * Headless helper so non-React code (the cart store) can raise a toast.
  * Kept out of React render paths — call it from event handlers / store actions.
  */
 export function toast(toast: Omit<Toast, 'id'>): string {
-  return useToastStore.getState().show(toast);
+  return toastStore.getState().show(toast);
 }

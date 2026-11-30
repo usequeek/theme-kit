@@ -3,6 +3,20 @@
 All notable changes to `@usequeek/theme-kit`. See the README for the versioning
 policy. Versions before this file started are in the git tags.
 
+## Unreleased
+
+### Added
+
+- `cartStore`, `checkoutStore`, `toastStore`, `lineTextStore`, `userStore` and `authModalStore`: the cart, checkout, toast, line
+  text, user and sign-in modal stores as `zustand/vanilla` stores, for code that runs without React. A bundle that uses only these
+  and the SDK client (`sdk/queek-client`) holds no React.
+
+### Changed
+
+- `useCartStore`, `useCheckoutStore`, `useToastStore`, `useLineTextStore`, `useUserStore` and `useAuthModalStore` are the React
+  hooks over those stores (`stores/bind-store.ts`, built the way zustand's `create` builds them): one store each, with the same
+  state, `getState`/`setState`/`subscribe`/`persist` and storage keys. Every existing import keeps working unchanged.
+
 ## 0.5.21 - 2026-11-29
 
 ### Added

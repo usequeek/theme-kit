@@ -1,6 +1,7 @@
 'use client';
 
-import { create } from 'zustand';
+import { createStore } from 'zustand/vanilla';
+import { bindStore } from './bind-store';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import type { CartAddon, CartItem } from '../types/cart';
 import type { Product, ProductVariant } from '../types/product';
@@ -81,10 +82,10 @@ export function dropPersistedShopLines(shopId: string): void {
 
 /**
  * The cart store. Prefer the `useCart()` and `useShopCart()` hooks; read this
- * directly only from non-React code (`useCartStore.getState()`). Lines persist
+ * directly only from non-React code (`cartStore.getState()`). Lines persist
  * in `localStorage` under a per-channel key.
  */
-export const useCartStore = create<CartState>()(
+export const cartStore = createStore<CartState>()(
   persist(
     (set, get) => ({
       items: [],
@@ -251,3 +252,8 @@ export const useCartStore = create<CartState>()(
     },
   ),
 );
+
+/** The React hook over `cartStore`: the same store (zustand's `create` is `createStore` + this), so `useCartStore.getState()` is
+ *  `cartStore.getState()`. Code that must not load React (the standalone Liquid page) imports `cartStore`; this line is pure, so a
+ *  bundle that never reads `useCartStore` drops it, and React with it. */
+export const useCartStore = /* @__PURE__ */ bindStore(cartStore);
