@@ -25,7 +25,7 @@
  *     collapsed field, exactly as today.
  *
  * Tier caps (px):
- *   thumb ~240 (uncapped/legacy) · card 480 · card2x 800 · view 1600 · original raw
+ *   thumb ~240 (uncapped/legacy) · card 480 · card2x 800 · wide 1200 · view 1600 · original raw
  */
 export interface ImageVariantTier {
   url: string;
@@ -39,6 +39,10 @@ export type ImageVariantTierName = 'thumb' | 'card' | 'card2x' | 'view' | 'origi
 
 export type ImageVariants = {
   [K in ImageVariantTierName]: ImageVariantTier | null;
+} & {
+  /** 1200 px WebP q85 banner tier (2/12/26). Optional: a map cached before it existed, or an image the backfill has not
+   *  reached yet, carries no `wide` key. */
+  wide?: ImageVariantTier | null;
 };
 
 /**

@@ -31,9 +31,9 @@ const NONE: ResolvedImageSources = { src: undefined, srcSet: undefined, sizes: u
  *  excluded on purpose — it is uncapped and unoptimized (raw jpg/png, possibly
  *  6000px), so letting a browser pick it off a srcset is the exact regression
  *  the tier map exists to prevent. The single exception is the `section` intent,
- *  which appends it as the top candidate only when it is wider than `view`. `original` survives only as a last-resort
+ *  which appends it as the top candidate only when it is wider than every tier. `original` survives only as a last-resort
  *  `src` for the `raw` intent and as the onError step-2 retry. */
-const SRCSET_TIERS = ['card', 'card2x', 'view'] as const;
+const SRCSET_TIERS = ['card', 'card2x', 'wide', 'view'] as const;
 type SrcSetTier = (typeof SRCSET_TIERS)[number];
 
 /**
@@ -52,27 +52,40 @@ const INTENT_CEILING: Record<ImageIntent, SrcSetTier | null> = {
   raw: null, // "best single url, no responsive selection"
 };
 
+/** Where an intent's srcset ladder starts. `section` starts at `wide`: card and card2x are too small for a box that can be
+ *  drawn wider than the viewport, and `wide` (1200 px, WebP q85) is the file a phone hero needs instead of the q98 `view`. */
+const INTENT_FLOOR: Partial<Record<ImageIntent, SrcSetTier>> = {
+  section: 'wide',
+};
+
 /**
  * `sizes` per intent, derived from a survey of the 9 themes' real CSS grid
- * breakpoints, validated against the real tier caps (480 / 800 / 1600):
+ * breakpoints, validated against the real tier caps (480 / 800 / 1200 / 1600).
+ * `wide` (1200, q85, 2/12/26) fills the 800 -> 1600 gap: a phone hero that needs
+ * ~900-1300 px took the q98 `view` (JODIS: 324 KB) and now takes `wide` (95 KB).
+ * Chrome picks the lower of two candidates while the screen's DPR is under their
+ * densities' geometric mean, so a 412 px DPR-1.75 phone at `178vw` (1283 px) takes
+ * `wide`, not `view`. An API map without `wide` (older images until the backfill
+ * reaches them) simply has one candidate fewer:
  *
  *  card    @768px→384css: DPR1→card(480) · DPR2→768→card2x(800)
  *          @1100px→363css: DPR2→726→card2x · desktop 320css: DPR2→640→card2x
  *  card2x  @768px→768css: DPR2→1536→view(1600) · desktop 620css: DPR2→1240→view
  *  modal   420css: DPR1→420→card(480) · DPR2→840→card2x(800, the ceiling)
- *  hero    desktop 700css: DPR1→700→view · DPR2→1400→view(1600)
- *  section full-bleed `100vw`: phone 390css DPR2→780→card2x(800) · DPR3→1170→view ·
+ *  hero    desktop 700css: DPR1→700→card2x · DPR2→1400→view(1600) ·
+ *          phone (390-32)css DPR3→1074→wide(1200)
+ *  section full-bleed `100vw`: phone 390css DPR2→780→wide(1200) · DPR3→1170→wide ·
  *          1440css desktop DPR1→1440→view(1600). Never the 2 MB original on a
  *          phone or an ordinary desktop.
  *          `section` is the ONE intent whose srcset may end in `original`, and
- *          its srcset is `view` + `original` ONLY (see resolveImageSources): a
- *          section photo must never look softer than the raw upload it replaces.
+ *          its srcset is `wide` + `view` + `original` ONLY (see resolveImageSources):
+ *          a section photo must never look softer than the raw upload it replaces.
  *          A cropped (`object-fit: cover`) tall hero on a phone is drawn WIDER
  *          than 100vw (a 16:9 photo in a 523px-tall box is drawn ~930px wide), so
- *          `sizes="100vw"` would under-measure it and the small tiers would be
- *          too soft: a phone gets `view` (WebP, at most 1600px, still about five
- *          times lighter than a 2 MB PNG) and only a screen wider than `view`
- *          picks the original, which is exactly what that screen is served today.
+ *          card and card2x would be too soft: a phone gets at least `wide` (1200px),
+ *          and a theme whose crop is wider than that says so in its own `sizes`
+ *          (beaurify: `178vw`), which lets the browser go up to `view`. Only a
+ *          screen wider than `view` picks the original.
  *
  * `modal` is written as a media query (`(max-width: 456px) 92vw, 420px`,
  * arithmetically identical to `min(420px, 92vw)`: 420/0.92 = 456.5) rather
@@ -121,8 +134,8 @@ function usableTier(tier: ImageVariantTier | null | undefined): tier is ImageVar
  *    `src` prop keeps winning and behavior is byte-identical to today.
  *  - never emits `thumb` in a srcset.
  *  - `original` enters a srcset only for the `section` intent, and only as the
- *    top candidate, when its real width is strictly wider than `view`; the
- *    `section` srcset holds nothing but `view` and `original`.
+ *    top candidate, when its real width is strictly wider than every tier; the
+ *    `section` srcset holds nothing but `wide`, `view` and `original`.
  *  - never invents a url; null tiers are simply skipped.
  *  - never exceeds the intent's ceiling (downgrade-only).
  *  - dedupes candidates that collapsed to the same width on a small original,
@@ -154,8 +167,8 @@ export function resolveImageSources(
 
   const limit = SRCSET_TIERS.indexOf(ceiling);
   const byWidth = new Map<number, string>();
-  // `section` starts at `view`: card and card2x are too small for a box that can be drawn wider than the viewport.
-  for (let i = intent === 'section' ? limit : 0; i <= limit; i += 1) {
+  const floor = INTENT_FLOOR[intent];
+  for (let i = floor ? SRCSET_TIERS.indexOf(floor) : 0; i <= limit; i += 1) {
     const tier = variants[SRCSET_TIERS[i]];
     // A tier with no usable width can't carry a `w` descriptor, and mixing
     // `w` and bare descriptors in one srcset makes the whole attribute invalid.

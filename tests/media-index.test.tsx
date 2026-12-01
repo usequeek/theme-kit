@@ -84,6 +84,47 @@ describe('resolveImageSources: section intent', () => {
   });
 });
 
+describe('resolveImageSources: the wide banner tier (1200 px, q85)', () => {
+  const withWide = (base: string, originalW: number, wideW = Math.min(1200, originalW), viewW = Math.min(1600, originalW)): ImageVariants => ({
+    ...tiers(base, viewW, originalW),
+    wide: { url: `${base}-wide.webp`, w: wideW, h: 500 },
+  });
+
+  it('puts wide between card2x and view on the hero ladder', () => {
+    expect(resolveImageSources(withWide('https://m/x', 2400), 'hero').srcSet).toBe(
+      'https://m/x-card.webp 480w, https://m/x-card2x.webp 800w, https://m/x-wide.webp 1200w, https://m/x-view.webp 1600w',
+    );
+  });
+
+  it('starts the section ladder at wide: wide + view + original, never card or card2x', () => {
+    const section = resolveImageSources(withWide('https://m/x', 4000), 'section');
+    expect(section.srcSet).toBe('https://m/x-wide.webp 1200w, https://m/x-view.webp 1600w, https://m/x.png 4000w');
+    expect(section.sizes).toBe('100vw');
+    expect(section.src).toBe('https://m/x-view.webp');
+  });
+
+  it('gives a section image no wider than view a srcset of wide + view, so a phone takes the lighter file', () => {
+    expect(resolveImageSources(withWide('https://m/x', 1440), 'section').srcSet).toBe('https://m/x-wide.webp 1200w, https://m/x-view.webp 1440w');
+  });
+
+  it('keeps wide, the lighter encode, when it collapses to the same width as view on a small original', () => {
+    const small = resolveImageSources(withWide('https://m/x', 1000), 'hero');
+    expect(small.srcSet).toContain('https://m/x-wide.webp 1000w');
+    expect(small.srcSet).not.toContain('x-view.webp');
+  });
+
+  it('caps the card and modal intents below wide', () => {
+    expect(resolveImageSources(withWide('https://m/x', 2400), 'card').srcSet).not.toContain('wide');
+    expect(resolveImageSources(withWide('https://m/x', 2400), 'modal').srcSet).not.toContain('wide');
+  });
+
+  it('works on a map without wide (an image the backfill has not reached): one candidate fewer', () => {
+    expect(resolveImageSources(tiers('https://m/x'), 'hero').srcSet).toBe(
+      'https://m/x-card.webp 480w, https://m/x-card2x.webp 800w, https://m/x-view.webp 1600w',
+    );
+  });
+});
+
 describe('lookupMediaIndex / mediaIndexBackgroundUrl', () => {
   it('finds a key, and returns null for no index, a missing key, a null entry or a non-string', () => {
     expect(lookupMediaIndex(INDEX, RAW)?.view?.url).toBe('https://media.example.com/stores/1/slide-view.webp');

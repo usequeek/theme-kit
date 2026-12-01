@@ -3,6 +3,15 @@
 All notable changes to `@usequeek/theme-kit`. See the README for the versioning
 policy. Versions before this file started are in the git tags.
 
+## 0.6.0-liquid.1 - 2026-12-02 (prerelease, dist-tag `liquid`)
+
+### Added
+
+- The `wide` image tier (1200 px, WebP q85; the backend's new banner tier) on `ImageVariants` (optional: a map without it still
+  works) and in `resolveImageSources`: the `card2x` and `hero` ladders are card / card2x / wide / view, and the `section` ladder
+  starts at `wide` (wide / view / original). A phone hero that needed 900-1300 px took the q98 `view` (JODIS: 324 KB) and now takes
+  `wide` (95 KB). At a width `wide` and `view` share (a small original), `wide`, the lighter encode, is the one kept.
+
 ## 0.6.0-liquid.0 - 2026-11-30 (prerelease, dist-tag `liquid`)
 
 ### Added
