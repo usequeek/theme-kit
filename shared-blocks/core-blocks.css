@@ -166,7 +166,7 @@
   gap: 0.5rem;
   padding: 0.85rem 1.75rem;
   background: var(--brand-button, var(--brand-accent, #000));
-  color: var(--brand-button-text, #fff);
+  color: var(--brand-on-accent, #fff);
   font-family: var(--font-body, system-ui, sans-serif);
   font-size: 0.875rem;
   font-weight: 500;
@@ -1053,7 +1053,7 @@
   gap: 0.5rem;
   padding: 0.6rem 1.25rem;
   background: var(--brand-button, var(--brand-accent, #000));
-  color: var(--brand-button-text, #fff);
+  color: var(--brand-on-accent, #fff);
   font-family: var(--font-body, system-ui, sans-serif);
   font-size: 0.85rem;
   font-weight: 500;
@@ -1135,7 +1135,7 @@
 
 .core-block-product-qa__submit-btn {
   background: var(--brand-button, var(--brand-accent, #000));
-  color: var(--brand-button-text, #fff);
+  color: var(--brand-on-accent, #fff);
   border: 0;
 }
 

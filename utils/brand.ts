@@ -309,6 +309,12 @@ function readableFill(fill: string, label: string): string {
   return deepenAccentFor(fill, label) ?? fill;
 }
 
+/** `label`, or black/white (whichever reads better on `fill`) when `label` fails 4.5:1 on it. An unparsable pair is kept. */
+function readableLabel(fill: string, label: string): string {
+  const ratio = fill && label ? contrastRatio(fill, label) : null;
+  return ratio === null || ratio >= MIN_ON_ACCENT_CONTRAST ? label : pickReadableTextColor(fill);
+}
+
 /**
  * Guards against `on_accent` silently pairing with an `accent` it was never
  * designed for. `accent` and `on_accent` are independent fields (see
@@ -484,6 +490,12 @@ export function expandDesignTokens(tokens?: DesignTokens | null, { explicitLabel
     vars['--brand-button-bg'] = buttonBg;
     vars['--brand-button-hover-bg'] = shade(buttonBg, 0.08);
   }
+  // The label is tuned for the accent, not the primary: when it still fails on the button fill (glow's #1A1B18 on #1A1B18, a
+  // white label the fill could not deepen enough under) it flips to black or white. --brand-on-accent keeps the accent's label.
+  if (!explicitLabel) {
+    const buttonText = readableLabel(buttonBg, color.on_accent);
+    if (buttonText !== color.on_accent) vars['--brand-button-text'] = buttonText;
+  }
 
   // TYPE
   emitTypeVars(type, vars);
@@ -611,7 +623,9 @@ export function getBrandCssVariables(
   if (config?.footer?.text) vars['--brand-footer-text'] = config.footer.text;
   if (config?.footer?.muted) vars['--brand-footer-muted'] = config.footer.muted;
   if (config?.colors?.button) vars['--brand-button-bg'] = config.colors.button;
+  // The merchant's own button label is theirs. Without one, the label must read on their button colour as on the primary.
   if (config?.colors?.button_text) vars['--brand-button-text'] = config.colors.button_text;
+  else if (config?.colors?.button) vars['--brand-button-text'] = readableLabel(config.colors.button, vars['--brand-on-accent']);
 
   return vars as CSSProperties;
 }

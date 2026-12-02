@@ -42,13 +42,16 @@ describe('button label on the accent fill', () => {
     const vars = expandDesignTokens({ color: { accent: '#D9B97A', on_accent: '#1A1B18' } });
 
     expect(vars['--brand-accent-fill']).toBeUndefined();
-    expect(vars['--brand-button-text']).toBe('#1A1B18');
+    expect(vars['--brand-on-accent']).toBe('#1A1B18');
+    // The button fill is the (default #111111) primary, where that label does not read: the button's own label flips.
+    expect(vars['--brand-button-text']).toBe('#ffffff');
   });
 
   it('flips a pale accent to a black label when deepening would change the colour too much', () => {
     const vars = expandDesignTokens({ color: { accent: '#ffe066', on_accent: '#ffffff' } });
 
-    expect(vars['--brand-button-text']).toBe('#000000');
+    expect(vars['--brand-on-accent']).toBe('#000000');
+    expect(vars['--brand-button-text']).toBe('#ffffff');
     expect(vars['--brand-accent-fill']).toBeUndefined();
     expect(vars['--brand-accent']).toBe('#ffe066');
   });

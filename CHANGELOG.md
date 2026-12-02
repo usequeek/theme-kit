@@ -3,6 +3,22 @@
 All notable changes to `@usequeek/theme-kit`. See the README for the versioning
 policy. Versions before this file started are in the git tags.
 
+## 0.6.0-liquid.4 - 2026-12-02 (prerelease, dist-tag `liquid`)
+
+### Fixed
+
+- The button label reads on the button. `--brand-button-text` is the theme's `on_accent`, a label tuned for the ACCENT, but the button
+  fill (`--brand-button-bg`) is the PRIMARY. Where that label fails 4.5:1 on the fill and the fill cannot be deepened under it (a
+  label as dark as the fill, or a light label the bounded deepening cannot rescue), the label is now black or white, whichever reads
+  better. It was left as is, so a theme whose primary and `on_accent` are the same dark colour (glow, deluxr default/kids/menswear,
+  allure jewelry, a store's own colours) or close (roast: black on `#643A1D`, 2.16:1) painted an unreadable checkout button, checkout
+  header and newsletter Subscribe button. `--brand-on-accent` keeps the theme's label for the accent.
+- A legacy `config.colors.button` without `button_text` gets a label that reads on that button colour the same way.
+- `shared-blocks/core-blocks.css`: the button block and the product Q&A buttons are filled with the ACCENT, so they take the accent's
+  own label, `--brand-on-accent` (was `--brand-button-text`, which now follows the primary and would turn white on a gold accent).
+- A merchant's own `config.colors.button_text` is never changed. Every colour set whose button pair already read emits byte-identical
+  variables.
+
 ## 0.6.0-liquid.3 - 2026-12-02 (prerelease, dist-tag `liquid`)
 
 ### Changed
