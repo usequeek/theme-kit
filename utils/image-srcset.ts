@@ -168,11 +168,18 @@ export function resolveImageSources(
   const limit = SRCSET_TIERS.indexOf(ceiling);
   const byWidth = new Map<number, string>();
   const floor = INTENT_FLOOR[intent];
+  const viewW = variants.view?.w;
   for (let i = floor ? SRCSET_TIERS.indexOf(floor) : 0; i <= limit; i += 1) {
-    const tier = variants[SRCSET_TIERS[i]];
+    const name = SRCSET_TIERS[i];
+    const tier = variants[name];
     // A tier with no usable width can't carry a `w` descriptor, and mixing
     // `w` and bare descriptors in one srcset makes the whole attribute invalid.
     if (!usableTier(tier) || typeof tier.w !== 'number' || !Number.isFinite(tier.w) || tier.w <= 0) {
+      continue;
+    }
+    // `wide` never stands in for `view` at the same width (an original of 1200 px or less): that is the same picture at q85 instead
+    // of q98, and a small photo keeps the quality `view` was chosen for.
+    if (name === 'wide' && limit >= SRCSET_TIERS.indexOf('view') && usableTier(variants.view) && tier.w === viewW) {
       continue;
     }
     // First writer wins: SRCSET_TIERS is ascending by cap, so at a collapsed

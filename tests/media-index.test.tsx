@@ -107,10 +107,10 @@ describe('resolveImageSources: the wide banner tier (1200 px, q85)', () => {
     expect(resolveImageSources(withWide('https://m/x', 1440), 'section').srcSet).toBe('https://m/x-wide.webp 1200w, https://m/x-view.webp 1440w');
   });
 
-  it('keeps wide, the lighter encode, when it collapses to the same width as view on a small original', () => {
+  it('lets view, not wide, stand at a width they share (an original of 1200 px or less keeps its q98 copy)', () => {
     const small = resolveImageSources(withWide('https://m/x', 1000), 'hero');
-    expect(small.srcSet).toContain('https://m/x-wide.webp 1000w');
-    expect(small.srcSet).not.toContain('x-view.webp');
+    expect(small.srcSet).toBe('https://m/x-card.webp 480w, https://m/x-card2x.webp 800w, https://m/x-view.webp 1000w');
+    expect(resolveImageSources(withWide('https://m/x', 1200), 'section')).toEqual({ src: 'https://m/x-view.webp', srcSet: undefined, sizes: undefined });
   });
 
   it('caps the card and modal intents below wide', () => {
