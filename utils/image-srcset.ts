@@ -1,4 +1,4 @@
-import type { ImageVariantTier, ImageVariantTierName, ImageVariants } from '../types/media';
+import type { ImageVariantTier, ImageVariantTierName, ImageVariants, LightTierName } from '../types/media';
 
 /**
  * What surface is this image being rendered on. Chosen by the CALL SITE, which
@@ -33,7 +33,10 @@ const NONE: ResolvedImageSources = { src: undefined, srcSet: undefined, sizes: u
  *  the tier map exists to prevent. The single exception is the `section` intent,
  *  which appends it as the top candidate only when it is wider than every tier. `original` survives only as a last-resort
  *  `src` for the `raw` intent and as the onError step-2 retry. */
-const SRCSET_TIERS = ['card', 'card2x', 'wide', 'view'] as const;
+// The light tiers (w800 / w1200 / w1600, WebP q85, 2/12/26) sit right before the legacy tier of the same cap (card2x q92,
+// view q98): at a width they share, the first writer, the light copy, is the candidate. An image the backfill has not reached
+// has no light tiers and gets exactly the legacy ladder.
+const SRCSET_TIERS = ['card', 'w800', 'card2x', 'w1200', 'w1600', 'view'] as const;
 type SrcSetTier = (typeof SRCSET_TIERS)[number];
 
 /**
@@ -52,39 +55,38 @@ const INTENT_CEILING: Record<ImageIntent, SrcSetTier | null> = {
   raw: null, // "best single url, no responsive selection"
 };
 
-/** Where an intent's srcset ladder starts. `section` starts at `wide`: card and card2x are too small for a box that can be
- *  drawn wider than the viewport, and `wide` (1200 px, WebP q85) is the file a phone hero needs instead of the q98 `view`. */
+/** Where an intent's srcset ladder starts. `section` starts at `w1200`: 800 px copies are too small for a box that can be
+ *  drawn wider than the viewport, and `w1200` (WebP q85) is the file a phone hero needs instead of the q98 `view`. */
 const INTENT_FLOOR: Partial<Record<ImageIntent, SrcSetTier>> = {
-  section: 'wide',
+  section: 'w1200',
 };
 
 /**
  * `sizes` per intent, derived from a survey of the 9 themes' real CSS grid
  * breakpoints, validated against the real tier caps (480 / 800 / 1200 / 1600).
- * `wide` (1200, q85, 2/12/26) fills the 800 -> 1600 gap: a phone hero that needs
- * ~900-1300 px took the q98 `view` (JODIS: 324 KB) and now takes `wide` (95 KB).
- * Chrome picks the lower of two candidates while the screen's DPR is under their
- * densities' geometric mean, so a 412 px DPR-1.75 phone at `178vw` (1283 px) takes
- * `wide`, not `view`. An API map without `wide` (older images until the backfill
- * reaches them) simply has one candidate fewer:
+ * The light tiers (q85, 2/12/26) replace card2x (q92) and view (q98) in every srcset and add a 1200 step between them: a
+ * phone hero that needs ~900-1300 px took the q98 `view` (JODIS: 324 KB) and now takes `w1200` (95 KB); a product page on a
+ * phone took the q92 `card2x` (kili-foods: 188 KB) and now takes `w800` (131 KB). Chrome picks the lower of two candidates
+ * while the screen's DPR is under their densities' geometric mean, so a 412 px DPR-1.75 phone at `178vw` (1283 px) takes
+ * `w1200`, not the 1600. An API map without the light tiers (an image the backfill has not reached) gets the legacy ladder:
  *
  *  card    @768px→384css: DPR1→card(480) · DPR2→768→card2x(800)
  *          @1100px→363css: DPR2→726→card2x · desktop 320css: DPR2→640→card2x
  *  card2x  @768px→768css: DPR2→1536→view(1600) · desktop 620css: DPR2→1240→view
  *  modal   420css: DPR1→420→card(480) · DPR2→840→card2x(800, the ceiling)
  *  hero    desktop 700css: DPR1→700→card2x · DPR2→1400→view(1600) ·
- *          phone (390-32)css DPR3→1074→wide(1200)
- *  section full-bleed `100vw`: phone 390css DPR2→780→wide(1200) · DPR3→1170→wide ·
+ *          phone (390-32)css DPR3→1074→w1200
+ *  section full-bleed `100vw`: phone 390css DPR2→780→w1200 · DPR3→1170→w1200 ·
  *          1440css desktop DPR1→1440→view(1600). Never the 2 MB original on a
  *          phone or an ordinary desktop.
  *          `section` is the ONE intent whose srcset may end in `original`, and
- *          its srcset is `wide` + `view` + `original` ONLY (see resolveImageSources):
+ *          its srcset is `w1200` + `w1600` + `original` ONLY (see resolveImageSources):
  *          a section photo must never look softer than the raw upload it replaces.
  *          A cropped (`object-fit: cover`) tall hero on a phone is drawn WIDER
  *          than 100vw (a 16:9 photo in a 523px-tall box is drawn ~930px wide), so
- *          card and card2x would be too soft: a phone gets at least `wide` (1200px),
+ *          the 800 px copies would be too soft: a phone gets at least `w1200`,
  *          and a theme whose crop is wider than that says so in its own `sizes`
- *          (beaurify: `178vw`), which lets the browser go up to `view`. Only a
+ *          (beaurify: `178vw`), which lets the browser go up to `w1600`. Only a
  *          screen wider than `view` picks the original.
  *
  * `modal` is written as a media query (`(max-width: 456px) 92vw, 420px`,
@@ -105,11 +107,11 @@ const INTENT_SIZES: Record<ImageIntent, string | undefined> = {
 
 /** Preference order for the plain `src`. Every list respects INTENT_CEILING —
  *  no capped intent can reach `original`. */
-const INTENT_SRC_ORDER: Record<ImageIntent, ImageVariantTierName[]> = {
+const INTENT_SRC_ORDER: Record<ImageIntent, (ImageVariantTierName | LightTierName)[]> = {
   avatar: ['thumb', 'card'],
-  card: ['card', 'card2x'],
-  card2x: ['card2x', 'view', 'card'],
-  modal: ['card2x', 'card'],
+  card: ['card', 'w800', 'card2x'],
+  card2x: ['w800', 'card2x', 'w1600', 'view', 'card'],
+  modal: ['w800', 'card2x', 'card'],
   // Deliberately NO 'card' fallback: `hero` callers (buildMediaFrames'
   // heroUrl()) already fall back to the true raw original — a genuinely
   // sharper image — when view/card2x don't exist yet for a product. If this
@@ -117,8 +119,8 @@ const INTENT_SRC_ORDER: Record<ImageIntent, ImageVariantTierName[]> = {
   // that caller-provided `src` with the much smaller 480px tier, undoing the
   // very fallback the caller carefully picked. Returning undefined instead
   // lets the Image component's `resolved.src ?? props.src` defer to it.
-  hero: ['view', 'card2x'],
-  section: ['view', 'card2x', 'card'],
+  hero: ['w1600', 'view', 'w800', 'card2x'],
+  section: ['w1600', 'view', 'w1200', 'w800', 'card2x', 'card'],
   raw: ['original', 'view', 'card2x', 'card', 'thumb'],
 };
 
@@ -135,7 +137,7 @@ function usableTier(tier: ImageVariantTier | null | undefined): tier is ImageVar
  *  - never emits `thumb` in a srcset.
  *  - `original` enters a srcset only for the `section` intent, and only as the
  *    top candidate, when its real width is strictly wider than every tier; the
- *    `section` srcset holds nothing but `wide`, `view` and `original`.
+ *    `section` srcset holds nothing but `w1200`, `w1600` (or `view`) and `original`.
  *  - never invents a url; null tiers are simply skipped.
  *  - never exceeds the intent's ceiling (downgrade-only).
  *  - dedupes candidates that collapsed to the same width on a small original,
@@ -168,7 +170,6 @@ export function resolveImageSources(
   const limit = SRCSET_TIERS.indexOf(ceiling);
   const byWidth = new Map<number, string>();
   const floor = INTENT_FLOOR[intent];
-  const viewW = variants.view?.w;
   for (let i = floor ? SRCSET_TIERS.indexOf(floor) : 0; i <= limit; i += 1) {
     const name = SRCSET_TIERS[i];
     const tier = variants[name];
@@ -177,13 +178,8 @@ export function resolveImageSources(
     if (!usableTier(tier) || typeof tier.w !== 'number' || !Number.isFinite(tier.w) || tier.w <= 0) {
       continue;
     }
-    // `wide` never stands in for `view` at the same width (an original of 1200 px or less): that is the same picture at q85 instead
-    // of q98, and a small photo keeps the quality `view` was chosen for.
-    if (name === 'wide' && limit >= SRCSET_TIERS.indexOf('view') && usableTier(variants.view) && tier.w === viewW) {
-      continue;
-    }
-    // First writer wins: SRCSET_TIERS is ascending by cap, so at a collapsed
-    // width the lower-cap encode (the smaller file) is the one we keep.
+    // First writer wins: SRCSET_TIERS is ascending by cap (a light tier before the legacy tier of its cap), so at a collapsed
+    // width the lighter encode is the one we keep.
     if (!byWidth.has(tier.w)) {
       byWidth.set(tier.w, tier.url);
     }

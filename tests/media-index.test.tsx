@@ -84,44 +84,47 @@ describe('resolveImageSources: section intent', () => {
   });
 });
 
-describe('resolveImageSources: the wide banner tier (1200 px, q85)', () => {
-  const withWide = (base: string, originalW: number, wideW = Math.min(1200, originalW), viewW = Math.min(1600, originalW)): ImageVariants => ({
-    ...tiers(base, viewW, originalW),
-    wide: { url: `${base}-wide.webp`, w: wideW, h: 500 },
+describe('resolveImageSources: the light tiers (w800 / w1200 / w1600, q85)', () => {
+  const lit = (base: string, originalW: number): ImageVariants => {
+    const at = (cap: number) => Math.min(cap, originalW);
+    return {
+      ...tiers(base, at(1600), originalW),
+      card2x: { url: `${base}-card2x.webp`, w: at(800), h: 533 },
+      w800: { url: `${base}-w800.webp`, w: at(800), h: 533 },
+      w1200: { url: `${base}-w1200.webp`, w: at(1200), h: 800 },
+      w1600: { url: `${base}-w1600.webp`, w: at(1600), h: 1067 },
+    };
+  };
+
+  it('puts the light copies on the hero and card2x ladders, in place of card2x and view', () => {
+    const ladder = 'https://m/x-card.webp 480w, https://m/x-w800.webp 800w, https://m/x-w1200.webp 1200w, https://m/x-w1600.webp 1600w';
+    expect(resolveImageSources(lit('https://m/x', 2400), 'hero').srcSet).toBe(ladder);
+    expect(resolveImageSources(lit('https://m/x', 2400), 'card2x').srcSet).toBe(ladder);
+    expect(resolveImageSources(lit('https://m/x', 2400), 'hero').src).toBe('https://m/x-w1600.webp');
   });
 
-  it('puts wide between card2x and view on the hero ladder', () => {
-    expect(resolveImageSources(withWide('https://m/x', 2400), 'hero').srcSet).toBe(
-      'https://m/x-card.webp 480w, https://m/x-card2x.webp 800w, https://m/x-wide.webp 1200w, https://m/x-view.webp 1600w',
-    );
+  it('gives card and modal w800 instead of card2x, never anything wider', () => {
+    expect(resolveImageSources(lit('https://m/x', 2400), 'card').srcSet).toBe('https://m/x-card.webp 480w, https://m/x-w800.webp 800w');
+    expect(resolveImageSources(lit('https://m/x', 2400), 'modal').srcSet).toBe('https://m/x-card.webp 480w, https://m/x-w800.webp 800w');
+    expect(resolveImageSources(lit('https://m/x', 2400), 'modal').src).toBe('https://m/x-w800.webp');
   });
 
-  it('starts the section ladder at wide: wide + view + original, never card or card2x', () => {
-    const section = resolveImageSources(withWide('https://m/x', 4000), 'section');
-    expect(section.srcSet).toBe('https://m/x-wide.webp 1200w, https://m/x-view.webp 1600w, https://m/x.png 4000w');
+  it('starts the section ladder at w1200: w1200 + w1600 + original', () => {
+    const section = resolveImageSources(lit('https://m/x', 4000), 'section');
+    expect(section.srcSet).toBe('https://m/x-w1200.webp 1200w, https://m/x-w1600.webp 1600w, https://m/x.png 4000w');
     expect(section.sizes).toBe('100vw');
-    expect(section.src).toBe('https://m/x-view.webp');
+    expect(resolveImageSources(lit('https://m/x', 1440), 'section').srcSet).toBe('https://m/x-w1200.webp 1200w, https://m/x-w1600.webp 1440w');
   });
 
-  it('gives a section image no wider than view a srcset of wide + view, so a phone takes the lighter file', () => {
-    expect(resolveImageSources(withWide('https://m/x', 1440), 'section').srcSet).toBe('https://m/x-wide.webp 1200w, https://m/x-view.webp 1440w');
+  it('keeps the light copy where it shares a width with card2x or view (a small original)', () => {
+    expect(resolveImageSources(lit('https://m/x', 1000), 'hero').srcSet).toBe('https://m/x-card.webp 480w, https://m/x-w800.webp 800w, https://m/x-w1200.webp 1000w');
   });
 
-  it('lets view, not wide, stand at a width they share (an original of 1200 px or less keeps its q98 copy)', () => {
-    const small = resolveImageSources(withWide('https://m/x', 1000), 'hero');
-    expect(small.srcSet).toBe('https://m/x-card.webp 480w, https://m/x-card2x.webp 800w, https://m/x-view.webp 1000w');
-    expect(resolveImageSources(withWide('https://m/x', 1200), 'section')).toEqual({ src: 'https://m/x-view.webp', srcSet: undefined, sizes: undefined });
-  });
-
-  it('caps the card and modal intents below wide', () => {
-    expect(resolveImageSources(withWide('https://m/x', 2400), 'card').srcSet).not.toContain('wide');
-    expect(resolveImageSources(withWide('https://m/x', 2400), 'modal').srcSet).not.toContain('wide');
-  });
-
-  it('works on a map without wide (an image the backfill has not reached): one candidate fewer', () => {
+  it('gives a map without light tiers (an image the backfill has not reached) the legacy ladder', () => {
     expect(resolveImageSources(tiers('https://m/x'), 'hero').srcSet).toBe(
       'https://m/x-card.webp 480w, https://m/x-card2x.webp 800w, https://m/x-view.webp 1600w',
     );
+    expect(resolveImageSources(tiers('https://m/x'), 'hero').src).toBe('https://m/x-view.webp');
   });
 });
 

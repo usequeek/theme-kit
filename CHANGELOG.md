@@ -3,6 +3,17 @@
 All notable changes to `@usequeek/theme-kit`. See the README for the versioning
 policy. Versions before this file started are in the git tags.
 
+## 0.6.0-liquid.3 - 2026-12-02 (prerelease, dist-tag `liquid`)
+
+### Changed
+
+- The light tiers replace `wide` (0.6.0-liquid.1/.2, never served by the API): `w800`, `w1200` and `w1600` (WebP q85, the backend's
+  new copies) on `ImageVariants` (optional; `LightTierName`) and in `resolveImageSources`. Each srcset ladder is card / w800 / w1200 /
+  w1600 (card and modal stop at w800, `section` starts at w1200), and every `src` order prefers the light copy. At a width a light
+  copy shares with `card2x` (q92) or `view` (q98), the light copy is the candidate. A map without them gets the legacy ladder
+  unchanged. Measured per slot on production photos, graphics and packaging (backend config/media.php): JODIS phone hero 324 ->
+  95 KB, kili-foods product image on a phone 188 -> 131 KB, no visible loss at normal size.
+
 ## 0.6.0-liquid.2 - 2026-12-02 (prerelease, dist-tag `liquid`)
 
 ### Fixed

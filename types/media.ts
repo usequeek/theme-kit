@@ -25,7 +25,8 @@
  *     collapsed field, exactly as today.
  *
  * Tier caps (px):
- *   thumb ~240 (uncapped/legacy) · card 480 · card2x 800 · wide 1200 · view 1600 · original raw
+ *   thumb ~240 (uncapped/legacy) · card 480 · card2x 800 · view 1600 · original raw;
+ *   light (q85): w800 · w1200 · w1600
  */
 export interface ImageVariantTier {
   url: string;
@@ -37,12 +38,14 @@ export interface ImageVariantTier {
 
 export type ImageVariantTierName = 'thumb' | 'card' | 'card2x' | 'view' | 'original';
 
+/** The light tiers (2/12/26): WebP q85 copies at 800 / 1200 / 1600 px that every srcset prefers over card2x (q92) and view (q98). */
+export type LightTierName = 'w800' | 'w1200' | 'w1600';
+
 export type ImageVariants = {
   [K in ImageVariantTierName]: ImageVariantTier | null;
 } & {
-  /** 1200 px WebP q85 banner tier (2/12/26). Optional: a map cached before it existed, or an image the backfill has not
-   *  reached yet, carries no `wide` key. */
-  wide?: ImageVariantTier | null;
+  /** Optional: a map cached before the light tiers existed, or an image the backfill has not reached yet, carries none. */
+  [K in LightTierName]?: ImageVariantTier | null;
 };
 
 /**
