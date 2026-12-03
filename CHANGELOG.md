@@ -3,6 +3,18 @@
 All notable changes to `@usequeek/theme-kit`. See the README for the versioning
 policy. Versions before this file started are in the git tags.
 
+## 0.6.0-liquid.5 - 2026-12-03 (prerelease, dist-tag `liquid`; prepared, not published)
+
+### Changed
+
+- A collection's or category's PRODUCT list (`/collections/{c}/products`, `/categories/{c}/products`) is also tagged
+  `v:{slug}:products`, so every product write the API flushes refreshes the collection pages it sits on (it was tagged
+  `collections` only: a product published, repriced, sold out or renamed left them stale until the TTL).
+- The server store reads' TTLs live in one exported block, `STORE_READ_TTL_SECONDS`, and are long: products, collection product
+  lists and product pages 1 h, `/bootstrap` 1 h, every other cached read 24 h. Every merchant write flushes its tags (pushed, and
+  read from the API's flush feed by every storefront process), so the TTL is only the safety net. Ship only with a storefront that
+  runs the flush feed.
+
 ## 0.6.0-liquid.4 - 2026-12-02 (prerelease, dist-tag `liquid`)
 
 ### Fixed
