@@ -14,6 +14,8 @@ policy. Versions before this file started are in the git tags.
   lists and product pages 1 h, `/bootstrap` 1 h, every other cached read 24 h. Every merchant write flushes its tags (pushed, and
   read from the API's flush feed by every storefront process), so the TTL is only the safety net. Ship only with a storefront that
   runs the flush feed.
+- Each TTL is spread ±15% per entry (`jitteredTtl`, a stable hash of the store and the read): a cache refilled at once after a deploy
+  no longer expires at once (the capacity rig saw a second p95 spike one TTL after a restart).
 
 ## 0.6.0-liquid.4 - 2026-12-02 (prerelease, dist-tag `liquid`)
 

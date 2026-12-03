@@ -102,6 +102,24 @@ export const STORE_READ_TTL_SECONDS = {
   content: 86_400,
 } as const;
 
+/** How far a TTL is spread around its base (±15%), per entry. */
+const TTL_JITTER = 0.15;
+
+/**
+ * `base` seconds spread ±15% by a stable hash of the entry (`key`: the store and the read): the same read always gets the same TTL,
+ * different reads different ones, so a cache filled at once (a deploy's cold start) never expires at once. A lockstep refill after
+ * a deploy showed as a second p95 spike one TTL later (capacity rig, 3/12).
+ */
+export function jitteredTtl(base: number, key: string): number {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < key.length; i++) hash = Math.imul(hash ^ key.charCodeAt(i), 0x01000193) >>> 0;
+  // Final avalanche (murmur3 fmix32): keys that differ in one character land far apart.
+  hash = Math.imul(hash ^ (hash >>> 16), 0x85ebca6b) >>> 0;
+  hash = Math.imul(hash ^ (hash >>> 13), 0xc2b2ae35) >>> 0;
+  hash = (hash ^ (hash >>> 16)) >>> 0;
+  return Math.max(1, Math.round(base * (1 - TTL_JITTER + (2 * TTL_JITTER * hash) / 0x1_0000_0000)));
+}
+
 /**
  * Which SSR reads may be cached, for how long, and under which tags.
  *
@@ -117,8 +135,9 @@ export const STORE_READ_TTL_SECONDS = {
 function resolveCachePolicy(vendorSlug: string, path: string, query?: RequestOptions['query']): RequestCachePolicy | null {
   const vendor = `v:${vendorSlug}`;
   const { products, content } = STORE_READ_TTL_SECONDS;
+  const entry = `${vendorSlug}${path}`;
   const policy = (revalidate: number, suffix: string, extra?: string): RequestCachePolicy => ({
-    revalidate,
+    revalidate: jitteredTtl(revalidate, entry),
     tags: extra ? [vendor, `${vendor}:${suffix}`, `${vendor}:${extra}`] : [vendor, `${vendor}:${suffix}`],
   });
 
@@ -130,7 +149,7 @@ function resolveCachePolicy(vendorSlug: string, path: string, query?: RequestOpt
   // Combines /theme + /menus + /pages-chrome into one API round trip. Tagged
   // with all three resource suffixes so a merchant edit to any one of them busts
   // this entry.
-  if (path === '/bootstrap') return { revalidate: STORE_READ_TTL_SECONDS.bootstrap, tags: [vendor, `${vendor}:theme`, `${vendor}:menus`, `${vendor}:pages`] };
+  if (path === '/bootstrap') return { revalidate: jitteredTtl(STORE_READ_TTL_SECONDS.bootstrap, entry), tags: [vendor, `${vendor}:theme`, `${vendor}:menus`, `${vendor}:pages`] };
   if (path === '/blog-categories') return policy(content, 'posts');
   if (/^\/pages(\/[^/]+)?$/.test(path)) return policy(content, 'pages');
   if (/^\/posts(\/[^/]+)?$/.test(path)) return policy(content, 'posts');

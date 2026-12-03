@@ -42,19 +42,30 @@ describe('store read cache policy', () => {
     expect((await policyOf('/products/oak-chair')).next?.tags).toEqual(['v:acme', 'v:acme:products', 'v:acme:product:oak-chair']);
   });
 
-  it('holds price-bearing reads an hour and content a day: a flush, not the TTL, is what refreshes them', async () => {
+  it('holds price-bearing reads about an hour and content about a day: a flush, not the TTL, is what refreshes them', async () => {
     const { STORE_READ_TTL_SECONDS } = await import('../sdk/server-store-client');
     expect(STORE_READ_TTL_SECONDS).toEqual({ products: 3_600, bootstrap: 3_600, content: 86_400 });
-    expect((await policyOf('/collections/summer/products')).next?.revalidate).toBe(3_600);
-    expect((await policyOf('/products/oak-chair')).next?.revalidate).toBe(3_600);
-    expect((await policyOf('/collections')).next?.revalidate).toBe(86_400);
+    const near = (value: number | undefined, base: number) => value !== undefined && value >= base * 0.85 && value <= base * 1.15;
+    expect(near((await policyOf('/collections/summer/products')).next?.revalidate, 3_600)).toBe(true);
+    expect(near((await policyOf('/products/oak-chair')).next?.revalidate, 3_600)).toBe(true);
+    expect(near((await policyOf('/collections')).next?.revalidate, 86_400)).toBe(true);
   });
 
-  it('reads every TTL from the one constant block', async () => {
-    const { STORE_READ_TTL_SECONDS } = await import('../sdk/server-store-client');
-    expect((await policyOf('/products')).next?.revalidate).toBe(STORE_READ_TTL_SECONDS.products);
-    expect((await policyOf('/bootstrap')).next?.revalidate).toBe(STORE_READ_TTL_SECONDS.bootstrap);
-    expect((await policyOf('/pages/about')).next?.revalidate).toBe(STORE_READ_TTL_SECONDS.content);
-    expect((await policyOf('/info')).next?.revalidate).toBe(STORE_READ_TTL_SECONDS.content);
+  it('spreads each TTL ±15% by entry, the same every time for one read, so a cold cache never expires in lockstep', async () => {
+    const { jitteredTtl } = await import('../sdk/server-store-client');
+    const ttls = Array.from({ length: 200 }, (_, i) => jitteredTtl(3_600, `acme/products/item-${i}`));
+    expect(Math.min(...ttls)).toBeGreaterThanOrEqual(3_060);
+    expect(Math.max(...ttls)).toBeLessThanOrEqual(4_140);
+    expect(new Set(ttls).size).toBeGreaterThan(100);
+    expect(jitteredTtl(3_600, 'acme/products')).toBe(jitteredTtl(3_600, 'acme/products'));
+    expect((await policyOf('/products')).next?.revalidate).toBe((await policyOf('/products')).next?.revalidate);
+  });
+
+  it('reads every TTL from the one constant block, spread by entry', async () => {
+    const { STORE_READ_TTL_SECONDS, jitteredTtl } = await import('../sdk/server-store-client');
+    expect((await policyOf('/products')).next?.revalidate).toBe(jitteredTtl(STORE_READ_TTL_SECONDS.products, 'acme/products'));
+    expect((await policyOf('/bootstrap')).next?.revalidate).toBe(jitteredTtl(STORE_READ_TTL_SECONDS.bootstrap, 'acme/bootstrap'));
+    expect((await policyOf('/pages/about')).next?.revalidate).toBe(jitteredTtl(STORE_READ_TTL_SECONDS.content, 'acme/pages/about'));
+    expect((await policyOf('/info')).next?.revalidate).toBe(jitteredTtl(STORE_READ_TTL_SECONDS.content, 'acme/info'));
   });
 });
