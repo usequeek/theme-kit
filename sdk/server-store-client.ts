@@ -90,6 +90,19 @@ export async function resolveStoreBaseUrl(vendor: string): Promise<string | null
 const SSR_TIMEOUT_MS = 8_000;
 
 /**
+ * How long a cached SSR read lives when no revalidation reaches it (seconds). Every merchant write flushes its tags (the API's
+ * StorefrontCacheRevalidator, delivered to every storefront process by push and by the flush feed), so these are safety nets.
+ */
+export const STORE_READ_TTL_SECONDS = {
+  /** Product lists and pages: price and stock live here, so the net under a lost flush is the shortest. */
+  products: 60,
+  /** `/bootstrap`: a few of its sources move without a write (the follower count, a theme registry sync), so it is held short. */
+  bootstrap: 300,
+  /** Everything else (profile, pages, posts, policies, galleries, collections, metafields, metaobjects): changes only by a write. */
+  content: 300,
+} as const;
+
+/**
  * Which SSR reads may be cached, for how long, and under which tags.
  *
  * ALLOWLIST BY DESIGN — anything unmatched returns null and always hits the
@@ -103,6 +116,7 @@ const SSR_TIMEOUT_MS = 8_000;
  */
 function resolveCachePolicy(vendorSlug: string, path: string, query?: RequestOptions['query']): RequestCachePolicy | null {
   const vendor = `v:${vendorSlug}`;
+  const { products, content } = STORE_READ_TTL_SECONDS;
   const policy = (revalidate: number, suffix: string, extra?: string): RequestCachePolicy => ({
     revalidate,
     tags: extra ? [vendor, `${vendor}:${suffix}`, `${vendor}:${extra}`] : [vendor, `${vendor}:${suffix}`],
@@ -112,26 +126,30 @@ function resolveCachePolicy(vendorSlug: string, path: string, query?: RequestOpt
   // its response varies by platform, so allowlisting it
   // would let a future SSR caller that omits `platform` collapse two platforms
   // onto one cached entry.
-  if (path === '/info') return policy(300, 'profile');
+  if (path === '/info') return policy(content, 'profile');
   // Combines /theme + /menus + /pages-chrome into one API round trip. Tagged
   // with all three resource suffixes so a merchant edit to any one of them busts
   // this entry.
-  if (path === '/bootstrap') return { revalidate: 300, tags: [vendor, `${vendor}:theme`, `${vendor}:menus`, `${vendor}:pages`] };
-  if (path === '/blog-categories') return policy(300, 'posts');
-  if (/^\/pages(\/[^/]+)?$/.test(path)) return policy(300, 'pages');
-  if (/^\/posts(\/[^/]+)?$/.test(path)) return policy(300, 'posts');
-  if (/^\/policies(\/[^/]+)?$/.test(path)) return policy(300, 'policies');
-  if (/^\/galleries(\/[^/]+)?$/.test(path)) return policy(300, 'galleries');
-  if (/^\/categories(\/[^/]+\/products)?$/.test(path)) return policy(300, 'categories');
-  if (/^\/collections(\/[^/]+\/products)?$/.test(path)) return policy(300, 'collections');
+  if (path === '/bootstrap') return { revalidate: STORE_READ_TTL_SECONDS.bootstrap, tags: [vendor, `${vendor}:theme`, `${vendor}:menus`, `${vendor}:pages`] };
+  if (path === '/blog-categories') return policy(content, 'posts');
+  if (/^\/pages(\/[^/]+)?$/.test(path)) return policy(content, 'pages');
+  if (/^\/posts(\/[^/]+)?$/.test(path)) return policy(content, 'posts');
+  if (/^\/policies(\/[^/]+)?$/.test(path)) return policy(content, 'policies');
+  if (/^\/galleries(\/[^/]+)?$/.test(path)) return policy(content, 'galleries');
+  // A collection's (or category's) PRODUCT list also carries `products`: every product write flushes `products`, and a product
+  // published, repriced, sold out or renamed changes the collection pages it sits on too.
+  if (/^\/categories$/.test(path)) return policy(content, 'categories');
+  if (/^\/categories\/[^/]+\/products$/.test(path)) return policy(content, 'categories', 'products');
+  if (/^\/collections$/.test(path)) return policy(content, 'collections');
+  if (/^\/collections\/[^/]+\/products$/.test(path)) return policy(content, 'collections', 'products');
 
   // Shorter, because price and stock live here: a stale card that a shopper then
   // cannot buy at the shown price is a trust problem, even though the API
   // recomputes both at order time.
-  if (path === '/products') return policy(60, 'products');
+  if (path === '/products') return policy(products, 'products');
 
   const product = /^\/products\/([^/]+)(?:\/related)?$/.exec(path);
-  if (product) return policy(60, 'products', `product:${product[1]}`);
+  if (product) return policy(products, 'products', `product:${product[1]}`);
 
   // Metafield definitions (the labels/types the core-owned custom-field
   // sections render values under), one owner type per read (`owner_type`,
@@ -142,7 +160,7 @@ function resolveCachePolicy(vendorSlug: string, path: string, query?: RequestOpt
   // still clears them all.
   if (path === '/metafield-definitions') {
     const owner = String(query?.owner_type ?? '');
-    return /^[a-z_]+$/.test(owner) ? policy(300, 'metafields', `metafields:${owner}`) : policy(300, 'metafields');
+    return /^[a-z_]+$/.test(owner) ? policy(content, 'metafields', `metafields:${owner}`) : policy(content, 'metafields');
   }
 
   // Metaobject definitions (storefront-visible types + their field labels)
@@ -150,8 +168,8 @@ function resolveCachePolicy(vendorSlug: string, path: string, query?: RequestOpt
   // pages. Merchant-edited, shared across visitors — same tag for both so
   // a definition edit (e.g. has_pages) and an entry write both bust the
   // same cache entries.
-  if (path === '/metaobject-definitions') return policy(300, 'metaobjects');
-  if (/^\/metaobjects(\/.+)?$/.test(path)) return policy(300, 'metaobjects');
+  if (path === '/metaobject-definitions') return policy(content, 'metaobjects');
+  if (/^\/metaobjects(\/.+)?$/.test(path)) return policy(content, 'metaobjects');
 
   return null;
 }
