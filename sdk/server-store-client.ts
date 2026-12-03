@@ -94,12 +94,12 @@ const SSR_TIMEOUT_MS = 8_000;
  * StorefrontCacheRevalidator, delivered to every storefront process by push and by the flush feed), so these are safety nets.
  */
 export const STORE_READ_TTL_SECONDS = {
-  /** Product lists and pages: price and stock live here, so the net under a lost flush is the shortest. */
-  products: 60,
-  /** `/bootstrap`: a few of its sources move without a write (the follower count, a theme registry sync), so it is held short. */
-  bootstrap: 300,
+  /** Product lists, collection product lists and product pages: price and stock live here, so the net under a lost flush is the shortest. */
+  products: 3_600,
+  /** `/bootstrap`: a few of its sources move without a write (the follower count, a theme registry sync), so it is held to an hour. */
+  bootstrap: 3_600,
   /** Everything else (profile, pages, posts, policies, galleries, collections, metafields, metaobjects): changes only by a write. */
-  content: 300,
+  content: 86_400,
 } as const;
 
 /**
@@ -139,13 +139,13 @@ function resolveCachePolicy(vendorSlug: string, path: string, query?: RequestOpt
   // A collection's (or category's) PRODUCT list also carries `products`: every product write flushes `products`, and a product
   // published, repriced, sold out or renamed changes the collection pages it sits on too.
   if (/^\/categories$/.test(path)) return policy(content, 'categories');
-  if (/^\/categories\/[^/]+\/products$/.test(path)) return policy(content, 'categories', 'products');
+  if (/^\/categories\/[^/]+\/products$/.test(path)) return policy(products, 'categories', 'products');
   if (/^\/collections$/.test(path)) return policy(content, 'collections');
-  if (/^\/collections\/[^/]+\/products$/.test(path)) return policy(content, 'collections', 'products');
+  if (/^\/collections\/[^/]+\/products$/.test(path)) return policy(products, 'collections', 'products');
 
   // Shorter, because price and stock live here: a stale card that a shopper then
   // cannot buy at the shown price is a trust problem, even though the API
-  // recomputes both at order time.
+  // recomputes both at order time (and every price or stock write flushes it).
   if (path === '/products') return policy(products, 'products');
 
   const product = /^\/products\/([^/]+)(?:\/related)?$/.exec(path);

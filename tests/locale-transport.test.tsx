@@ -158,7 +158,7 @@ describe('server transport (sdk/server-store-client)', () => {
     setRequestHeaders({ host: 'acme.test' });
     const { url, init } = await capturedGet('/info');
     expect(url).toBe('http://127.0.0.1:8000/api/v1/client/store/info');
-    expect(init.next).toEqual({ revalidate: 300, tags: ['v:acme', 'v:acme:profile'] });
+    expect(init.next).toEqual({ revalidate: 86_400, tags: ['v:acme', 'v:acme:profile'] });
   });
 
   it('ignores an invalid header value', async () => {
@@ -188,14 +188,14 @@ describe('server transport (sdk/server-store-client)', () => {
     setRequestHeaders({ host: 'acme.test' });
     const { url, init } = await capturedGet('/metafield-definitions');
     expect(url).toBe('http://127.0.0.1:8000/api/v1/client/store/metafield-definitions');
-    expect(init.next).toEqual({ revalidate: 300, tags: ['v:acme', 'v:acme:metafields'] });
+    expect(init.next).toEqual({ revalidate: 86_400, tags: ['v:acme', 'v:acme:metafields'] });
   });
 
   it('a metafield-definitions read names its owner type on the URL and in a per-owner tag', async () => {
     setRequestHeaders({ host: 'acme.test' });
     const { url, init } = await capturedGet('/metafield-definitions', { owner_type: 'collection' });
     expect(url).toContain('owner_type=collection');
-    expect(init.next).toEqual({ revalidate: 300, tags: ['v:acme', 'v:acme:metafields', 'v:acme:metafields:collection'] });
+    expect(init.next).toEqual({ revalidate: 86_400, tags: ['v:acme', 'v:acme:metafields', 'v:acme:metafields:collection'] });
   });
 
   it('the per-owner tag takes the locale suffix like every other tag', async () => {

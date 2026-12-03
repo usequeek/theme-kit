@@ -60,7 +60,7 @@ describe('server store reads with a market cookie', () => {
     request.cookie = 'queek_market_acme=1000';
     const { url, init } = await capturedGet('/pages/about');
     expect(url).toBe('http://127.0.0.1:8000/api/v1/client/store/pages/about');
-    expect(init.next).toEqual({ revalidate: 300, tags: ['v:acme', 'v:acme:pages'] });
+    expect(init.next).toEqual({ revalidate: 86_400, tags: ['v:acme', 'v:acme:pages'] });
   });
 
   it('ignores another store\'s cookie and a malformed value', async () => {
@@ -68,14 +68,14 @@ describe('server store reads with a market cookie', () => {
       request.cookie = cookie;
       const { url, init } = await capturedGet('/products');
       expect(url, cookie).toBe('http://127.0.0.1:8000/api/v1/client/store/products');
-      expect(init.next, cookie).toEqual({ revalidate: 60, tags: ['v:acme', 'v:acme:products'] });
+      expect(init.next, cookie).toEqual({ revalidate: 3_600, tags: ['v:acme', 'v:acme:products'] });
     }
   });
 
   it('is byte-identical with no cookie', async () => {
     const { url, init } = await capturedGet('/products');
     expect(url).toBe('http://127.0.0.1:8000/api/v1/client/store/products');
-    expect(init.next).toEqual({ revalidate: 60, tags: ['v:acme', 'v:acme:products'] });
+    expect(init.next).toEqual({ revalidate: 3_600, tags: ['v:acme', 'v:acme:products'] });
   });
 
   it('prices in the market only when the host confirms the cookie names a market the store offers', async () => {
@@ -88,7 +88,7 @@ describe('server store reads with a market cookie', () => {
     for (const verifyMarket of [async () => false, async () => { throw new Error('list read failed'); }]) {
       const refused = await capturedGet('/products', { verifyMarket });
       expect(refused.url).toBe('http://127.0.0.1:8000/api/v1/client/store/products');
-      expect(refused.init.next).toEqual({ revalidate: 60, tags: ['v:acme', 'v:acme:products'] });
+      expect(refused.init.next).toEqual({ revalidate: 3_600, tags: ['v:acme', 'v:acme:products'] });
     }
   });
 

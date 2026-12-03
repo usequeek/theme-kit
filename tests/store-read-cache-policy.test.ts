@@ -42,6 +42,14 @@ describe('store read cache policy', () => {
     expect((await policyOf('/products/oak-chair')).next?.tags).toEqual(['v:acme', 'v:acme:products', 'v:acme:product:oak-chair']);
   });
 
+  it('holds price-bearing reads an hour and content a day: a flush, not the TTL, is what refreshes them', async () => {
+    const { STORE_READ_TTL_SECONDS } = await import('../sdk/server-store-client');
+    expect(STORE_READ_TTL_SECONDS).toEqual({ products: 3_600, bootstrap: 3_600, content: 86_400 });
+    expect((await policyOf('/collections/summer/products')).next?.revalidate).toBe(3_600);
+    expect((await policyOf('/products/oak-chair')).next?.revalidate).toBe(3_600);
+    expect((await policyOf('/collections')).next?.revalidate).toBe(86_400);
+  });
+
   it('reads every TTL from the one constant block', async () => {
     const { STORE_READ_TTL_SECONDS } = await import('../sdk/server-store-client');
     expect((await policyOf('/products')).next?.revalidate).toBe(STORE_READ_TTL_SECONDS.products);
