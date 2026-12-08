@@ -1,5 +1,18 @@
 import type { ImageVariants } from './media';
 
+/**
+ * The store's minimum order as the cart read states it (`minimum_order`), on a store channel only: absent when the store sets none on
+ * that channel. Amounts are server decimal strings in the cart's currency (the market's, in a market); `met` is the server's verdict,
+ * judged in shop money. Display only: the server refuses the order below the minimum (422 `order_minimum_not_met`).
+ */
+export interface CartMinimumOrder {
+  amount: string;
+  currency: string;
+  /** What is still missing to reach `amount`; "0.00" once `met`. */
+  remaining: string;
+  met: boolean;
+}
+
 export interface CartAddon {
   addon_id: string;
   item_id: string;

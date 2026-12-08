@@ -3,6 +3,17 @@
 All notable changes to `@usequeek/theme-kit`. See the README for the versioning
 policy. Versions before this file started are in the git tags.
 
+## 0.6.0-liquid.6 - 2026-12-08 (prerelease, dist-tag `liquid`; prepared, not published)
+
+### Added
+
+- `CartShellProps.minimumOrder` (`CartMinimumOrder`: `amount`, `currency`, `remaining`, `met`), the store's minimum order as the cart read
+  states it on a store channel (absent when the store sets none). `DefaultCartShell` says "Add {remaining} more to check out" (string
+  `cart.minimum.remaining`, `role="status"`, class `core-cart-page__minimum`) while `met` is false and holds its checkout link:
+  `aria-disabled` plus `aria-describedby` pointing at the notice, and the click is cancelled. With no minimum, or one that is met, the
+  markup is unchanged. A shell that ignores the prop cannot check out below the minimum either: the server refuses the order
+  (422 `order_minimum_not_met`).
+
 ## 0.6.0-liquid.5 - 2026-12-03 (prerelease, dist-tag `liquid`; prepared, not published)
 
 ### Changed

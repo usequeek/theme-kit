@@ -39,6 +39,9 @@
     },
     "checkout": {
       "action": "Checkout"
+    },
+    "minimum": {
+      "remaining": "Add {remaining} more to check out"
     }
   },
   "checkout": {

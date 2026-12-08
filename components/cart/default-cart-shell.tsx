@@ -1,7 +1,7 @@
 'use client';
 
 import type { CSSProperties, JSX } from 'react';
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import Link from 'next/link';
 import { LockedAwareLink } from '../locked-aware-link';
 import type { CartShellProps } from '../../types/theme';
@@ -72,6 +72,7 @@ export function DefaultCartShell({
   currency,
   total,
   empty,
+  minimumOrder,
   onIncrease,
   onDecrease,
   onRemove,
@@ -84,6 +85,11 @@ export function DefaultCartShell({
   const [noteOpen, setNoteOpen] = useState(false);
   const [agreed, setAgreed] = useState(false);
   const relatedRef = useRef<HTMLDivElement>(null);
+  const minimumNoticeId = useId();
+  // The server's verdict: below the store's minimum, say how much to add and hold the checkout link. A malformed `remaining` prints
+  // nothing, so the link is never held without its reason on screen (the server refuses the order either way).
+  const minimumShortfall = minimumOrder?.met === false ? formatWireMoney(minimumOrder.remaining, minimumOrder.currency) : '';
+  const belowMinimum = minimumShortfall !== '';
   // What the server charges for exactly these lines, or null: list prices, as always.
   const serverPricing = resolveCartPricing(useCartServerPricing(), items);
 
@@ -254,12 +260,19 @@ export function DefaultCartShell({
               <span>{t('cart.terms.agree')}<Link href={href('/policies')}>{t('cart.terms.policy')}</Link></span>
             </label>
 
+            {belowMinimum ? (
+              <p id={minimumNoticeId} className="core-cart-page__minimum" role="status">
+                {t('cart.minimum.remaining', { remaining: minimumShortfall })}
+              </p>
+            ) : null}
+
             {/* Checkout is a locked page on a locked-pages store (G7): a full page load there. */}
             <LockedAwareLink
               href={href('/checkout')}
               className="core-cart-page__checkout-btn"
-              aria-disabled={!agreed}
-              onClick={(event) => { if (!agreed) event.preventDefault(); }}
+              aria-disabled={!agreed || belowMinimum}
+              aria-describedby={belowMinimum ? minimumNoticeId : undefined}
+              onClick={(event) => { if (!agreed || belowMinimum) event.preventDefault(); }}
             >
               <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true">
                 <path d="M2 3h2l2.4 9.6a1 1 0 001 .4H15a1 1 0 00.97-.76L17 7H5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />

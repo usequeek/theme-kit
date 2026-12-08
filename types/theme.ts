@@ -1,6 +1,6 @@
 import type { FC, ReactNode } from 'react';
 import type { Block, BlockDataMap, BlockType, BlogBlockData, CategoriesBlockData, ProductsBlockData } from './block';
-import type { CartItem as CartLineItem } from './cart';
+import type { CartItem as CartLineItem, CartMinimumOrder } from './cart';
 import type { ImageVariants } from './media';
 import type { MenuItem } from './menu';
 import type { BlogCategory, Collection, Page, Pagination, Post } from './page';
@@ -159,6 +159,12 @@ export interface CartShellProps {
   currency: string;
   total: number;
   empty: boolean;
+  /**
+   * The store's minimum order and whether this cart reaches it, from the server's cart read. Absent when the store sets none
+   * (or the read has not answered); a shell that ignores it still cannot check out below the minimum, the server refuses it.
+   * `DefaultCartShell` tells the shopper what to add and blocks its checkout link while `met` is false.
+   */
+  minimumOrder?: CartMinimumOrder | null;
   onIncrease: (id: string, shopId: string) => void;
   onDecrease: (id: string, shopId: string) => void;
   onRemove: (id: string, shopId: string) => void;
