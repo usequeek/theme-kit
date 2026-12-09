@@ -13,6 +13,23 @@ export interface CartMinimumOrder {
   met: boolean;
 }
 
+/**
+ * The store's "free delivery over" progress for this cart, resolved by the host from the store's own rule (`amount`, in the cart's
+ * currency) and the items total it already shows. Display only: the server decides the delivery fee. Absent when the store waives
+ * no amount, in a market, or when the shopper chose pickup. `DefaultCartShell` shows it in the minimum-order notice's slot, and only
+ * while the minimum is met (a shortfall to the minimum is the one thing the notice says then).
+ */
+export interface CartFreeDelivery {
+  amount: string;
+  currency: string;
+  /** What is still missing to reach `amount`; "0.00" once `met`. */
+  remaining: string;
+  /** True once the items total reaches `amount`. */
+  met: boolean;
+  /** True while the shopper has not yet chosen delivery or pickup: the line then says it is for delivery orders. */
+  deliveryOnly?: boolean;
+}
+
 export interface CartAddon {
   addon_id: string;
   item_id: string;

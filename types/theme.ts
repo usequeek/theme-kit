@@ -1,6 +1,6 @@
 import type { FC, ReactNode } from 'react';
 import type { Block, BlockDataMap, BlockType, BlogBlockData, CategoriesBlockData, ProductsBlockData } from './block';
-import type { CartItem as CartLineItem, CartMinimumOrder } from './cart';
+import type { CartFreeDelivery, CartItem as CartLineItem, CartMinimumOrder } from './cart';
 import type { ImageVariants } from './media';
 import type { MenuItem } from './menu';
 import type { BlogCategory, Collection, Page, Pagination, Post } from './page';
@@ -165,6 +165,12 @@ export interface CartShellProps {
    * `DefaultCartShell` tells the shopper what to add and blocks its checkout link while `met` is false.
    */
   minimumOrder?: CartMinimumOrder | null;
+  /**
+   * The store's free-delivery progress for this cart (how much more to add, or that delivery is free). Absent when the store waives
+   * none or the shopper picks it up. `DefaultCartShell` prints it in the same notice slot as `minimumOrder`; below the minimum the
+   * minimum's shortfall is the only line shown. Display only: it never holds checkout.
+   */
+  freeDelivery?: CartFreeDelivery | null;
   onIncrease: (id: string, shopId: string) => void;
   onDecrease: (id: string, shopId: string) => void;
   onRemove: (id: string, shopId: string) => void;

@@ -245,8 +245,9 @@ describe('default English dictionary budget (64-character stored key)', () => {
     // guards against uncontrolled growth (64-character stored-key budget below).
     // 115 -> 130: the follow card's words (`follow.*`, 10 leaves) became theme strings.
     // 130 -> 131: the cart's minimum-order notice (`cart.minimum.remaining`).
+    // 131 -> 135: the cart's free-delivery notice (`cart.freedelivery.*`, 4 lines).
     expect(pairs.length).toBeGreaterThanOrEqual(70);
-    expect(pairs.length).toBeLessThanOrEqual(131);
+    expect(pairs.length).toBeLessThanOrEqual(135);
   });
 
   it('every key fits the dotted-lowercase grammar and the 40-char budget', () => {

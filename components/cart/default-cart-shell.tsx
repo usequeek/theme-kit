@@ -73,6 +73,7 @@ export function DefaultCartShell({
   total,
   empty,
   minimumOrder,
+  freeDelivery,
   onIncrease,
   onDecrease,
   onRemove,
@@ -90,6 +91,9 @@ export function DefaultCartShell({
   // nothing, so the link is never held without its reason on screen (the server refuses the order either way).
   const minimumShortfall = minimumOrder?.met === false ? formatWireMoney(minimumOrder.remaining, minimumOrder.currency) : '';
   const belowMinimum = minimumShortfall !== '';
+  // One notice slot: below the minimum its shortfall is the only line; otherwise the free-delivery progress (when the host sent it).
+  const freeDeliveryLeft = freeDelivery && !freeDelivery.met ? formatWireMoney(freeDelivery.remaining, freeDelivery.currency) : '';
+  const showFreeDelivery = !belowMinimum && freeDelivery != null && (freeDelivery.met || freeDeliveryLeft !== '');
   // What the server charges for exactly these lines, or null: list prices, as always.
   const serverPricing = resolveCartPricing(useCartServerPricing(), items);
 
@@ -263,6 +267,12 @@ export function DefaultCartShell({
             {belowMinimum ? (
               <p id={minimumNoticeId} className="core-cart-page__minimum" role="status">
                 {t('cart.minimum.remaining', { remaining: minimumShortfall })}
+              </p>
+            ) : showFreeDelivery ? (
+              <p className={`core-cart-page__freedelivery${freeDelivery?.met ? ' is-free' : ''}`} role="status">
+                {freeDelivery?.met
+                  ? t(freeDelivery.deliveryOnly ? 'cart.freedelivery.freeany' : 'cart.freedelivery.free')
+                  : t(freeDelivery?.deliveryOnly ? 'cart.freedelivery.addany' : 'cart.freedelivery.add', { amount: freeDeliveryLeft })}
               </p>
             ) : null}
 

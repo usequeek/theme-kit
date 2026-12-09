@@ -3,6 +3,18 @@
 All notable changes to `@usequeek/theme-kit`. See the README for the versioning
 policy. Versions before this file started are in the git tags.
 
+## 0.6.0-liquid.7 - 2026-12-09 (prerelease, dist-tag `liquid`; prepared, not published; builds on liquid.6)
+
+### Added
+
+- `CartShellProps.freeDelivery` (`CartFreeDelivery`: `amount`, `currency`, `remaining`, `met`, optional `deliveryOnly`), the store's
+  "free delivery over" progress for this cart, resolved by the host (absent when the store waives none, in a market, or on pickup).
+  `DefaultCartShell` prints it in the minimum-order notice's slot, so the cart shows one notice, never two: below the store's
+  minimum only the minimum's shortfall shows; otherwise "Add {amount} more for free delivery" (string `cart.freedelivery.add`), or
+  "You've got free delivery" (`cart.freedelivery.free`) once `met`. `deliveryOnly` (the shopper has not chosen delivery or pickup yet)
+  switches to the `addany` / `freeany` lines, which say "on delivery orders". `role="status"`, class
+  `core-cart-page__freedelivery` (plus `is-free` once met). Display only: it never holds the checkout link.
+
 ## 0.6.0-liquid.6 - 2026-12-08 (prerelease, dist-tag `liquid`; prepared, not published)
 
 ### Added

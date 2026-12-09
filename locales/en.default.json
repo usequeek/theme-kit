@@ -42,6 +42,12 @@
     },
     "minimum": {
       "remaining": "Add {remaining} more to check out"
+    },
+    "freedelivery": {
+      "add": "Add {amount} more for free delivery",
+      "addany": "Add {amount} more for free delivery on delivery orders",
+      "free": "You've got free delivery",
+      "freeany": "You've got free delivery on delivery orders"
     }
   },
   "checkout": {
