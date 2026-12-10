@@ -1,6 +1,6 @@
 {
   "name": "@usequeek/theme-kit",
-  "version": "0.6.0-liquid.7",
+  "version": "0.6.0-liquid.8",
   "private": false,
   "license": "MIT",
   "description": "The runtime a Queek storefront theme is built on: hooks, stores, page renderer, navigation, shared blocks and locale strings.",
@@ -54,7 +54,7 @@
     "node": ">=22"
   },
   "dependencies": {
-    "html-to-image": "^1.11.0",
+    "@zumer/snapdom": "3.10.0",
     "react-markdown": "^10.0.0",
     "remark-gfm": "^4.0.0",
     "zustand": "^5.0.11"

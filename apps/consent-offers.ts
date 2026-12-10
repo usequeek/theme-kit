@@ -7,6 +7,8 @@
  * URL or an inline snippet: an id that fails its pattern is treated as not set.
  */
 
+import { isCanvasUrl } from '../canvas-mode';
+
 /** Mirrors the backend rule on analytics.meta_pixel_id (digits only). */
 export const META_PIXEL_ID_PATTERN = /^\d{8,20}$/;
 /** Mirrors the backend rule on analytics.tiktok_pixel_id (uppercase alphanumerics). */
@@ -88,4 +90,13 @@ export function consentOffers(
  */
 export function consentPending(offers: ConsentOffers, decision: boolean | null, marketing: boolean | null): boolean {
   return (offers.analytics && decision === null) || (offers.marketing && marketing === null);
+}
+
+/**
+ * Whether the cookie banner opens: while a question is pending, except on the store canvas (`?edit=1&canvas=1`), where nothing
+ * may float over the page being drawn and photographed. The footer preferences link keeps reading `consentPending`, so the canvas
+ * shows the footer exactly as a shopper who has not answered yet sees it.
+ */
+export function consentBannerWanted(offers: ConsentOffers, decision: boolean | null, marketing: boolean | null): boolean {
+  return !isCanvasUrl() && consentPending(offers, decision, marketing);
 }

@@ -5,7 +5,13 @@ import type { Block } from './types/block';
 import { useEditPreviewStore } from './stores/edit-preview-store';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import { toJpeg } from 'html-to-image';
+import { rasterise } from './capture-adapter';
+import { applyCanvasMode, isCanvasUrl } from './canvas-mode';
+import { setEditorOrigins } from './editor-origins';
+import { handlePageMessage, startPageSize } from './page-bridge';
+import { waitForSectionSettled } from './page-capture';
+
+export { CAPTURE_PENDING_CAP_MS, waitForSectionSettled } from './page-capture';
 
 const MESSAGE_SOURCE = 'queek-storefront';
 const MESSAGE_SOURCE_PARENT = 'queek-merchant';
@@ -18,41 +24,8 @@ const CAPTURE_MAX_EDGE = 1000;
 async function captureBlock(el: HTMLElement): Promise<string> {
   const rect = el.getBoundingClientRect();
   const longest = Math.max(rect.width, rect.height) || 1;
-  const pixelRatio = Math.min(1, CAPTURE_MAX_EDGE / longest);
-  return toJpeg(el, {
-    quality: 0.85,
-    pixelRatio,
-    // Re-fetch cross-origin (CDN) images so html-to-image inlines them as
-    // data-URLs before rasterising — media.usequeek.com sends
-    // `access-control-allow-origin: *`, so the canvas stays untainted.
-    cacheBust: true,
-    fetchRequestInit: { mode: 'cors' },
-  });
-}
-
-/** How long a capture waits for a section's in-flight draft render (`data-qk-pending`) before shooting anyway. */
-export const CAPTURE_PENDING_CAP_MS = 2000;
-
-/**
- * Resolves once the section has no in-flight draft render: neither it nor anything inside it carries
- * `data-qk-pending` (set by a Liquid section while the editor's latest draft is being rendered). Never waits longer
- * than `capMs`, so a capture always happens; a React theme's sections never carry the attribute and resolve at once.
- */
-export function waitForSectionSettled(el: HTMLElement, capMs = CAPTURE_PENDING_CAP_MS): Promise<void> {
-  const pending = (): boolean => el.hasAttribute('data-qk-pending') || el.querySelector('[data-qk-pending]') !== null;
-  if (!pending()) return Promise.resolve();
-  return new Promise((resolve) => {
-    const observer = new MutationObserver(() => {
-      if (!pending()) finish();
-    });
-    const timer = setTimeout(finish, capMs);
-    function finish(): void {
-      observer.disconnect();
-      clearTimeout(timer);
-      resolve();
-    }
-    observer.observe(el, { attributes: true, attributeFilter: ['data-qk-pending'], subtree: true, childList: true });
-  });
+  const canvas = await rasterise(el, { pixelRatio: Math.min(1, CAPTURE_MAX_EDGE / longest) });
+  return canvas.toDataURL('image/jpeg', 0.85);
 }
 
 let selectedIndex: number | null = null;
@@ -139,7 +112,19 @@ function ensureParentListener(): void {
   // queue for a not-yet-registered listener. Announcing readiness here lets
   // the merchant re-send the current state on its own schedule instead of
   // guessing ours, closing that race instead of hoping onLoad wins it.
-  postBlockMessage({ type: 'ready' });
+  announceReady();
+}
+
+let readyAnnounced = false;
+
+/**
+ * `ready`, once per page load, whichever of the page's pieces gets here first (a section's overlay, or the bridge on a page with
+ * no sections). `canvas` tells the board this frame is in canvas mode and `protocol` that it understands the `page:*` messages.
+ */
+function announceReady(): void {
+  if (readyAnnounced) return;
+  readyAnnounced = true;
+  postBlockMessage({ type: 'ready', canvas: isCanvasUrl(), protocol: 1 });
 }
 
 export function ActiveBlock({
@@ -195,6 +180,7 @@ export function ActiveBlock({
       ref={elRef}
       data-qk-block-index={index}
       data-qk-block-type={type}
+      data-qk-block-variant={variant}
       data-qk-selected={isSelected ? '1' : undefined}
       className="qk-editable-block"
       onClick={(e) => {
@@ -315,10 +301,19 @@ export function ActiveRegion({
   );
 }
 
-export function ActiveBridge(): null {
+export function ActiveBridge({ editorOrigins }: { editorOrigins?: readonly string[] }): null {
   const router = useRouter();
+  // A new array each render must not restart the bridge: the list's content is the dependency.
+  const origins = editorOrigins?.join('|') ?? '';
 
   useEffect(() => {
+    // The storefront's editor-origin list, before the first `page:*` message can arrive; then the first announcements (a page with
+    // no sections has no overlay to send `ready`, and the page's size goes to the listed editor page only).
+    setEditorOrigins(origins ? origins.split('|') : undefined);
+    announceReady();
+    startPageSize();
+    const undoCanvas = isCanvasUrl() ? applyCanvasMode() : undefined;
+
     // Suppress in-iframe navigation while editing — clicks on links and
     // form submits inside the preview should not navigate the frame away.
     const onClick = (e: MouseEvent) => {
@@ -335,16 +330,19 @@ export function ActiveBridge(): null {
       if (data.type === 'refresh') {
         useEditPreviewStore.getState().markRefreshRequested();
         router.refresh();
+      } else if (typeof data.type === 'string' && data.type.startsWith('page:')) {
+        void handlePageMessage(e);
       }
     };
     window.addEventListener('message', onMessage);
 
     return () => {
+      undoCanvas?.();
       document.removeEventListener('click', onClick, true);
       document.removeEventListener('submit', onSubmit, true);
       window.removeEventListener('message', onMessage);
     };
-  }, [router]);
+  }, [router, origins]);
 
   return null;
 }

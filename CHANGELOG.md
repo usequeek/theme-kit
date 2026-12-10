@@ -3,6 +3,35 @@
 All notable changes to `@usequeek/theme-kit`. See the README for the versioning
 policy. Versions before this file started are in the git tags.
 
+## 0.6.0-liquid.8 - 2026-12-11 (prerelease, dist-tag `liquid`; prepared, not published; builds on liquid.7)
+
+### Added
+
+- **Store canvas bridge** (the merchant dashboard's board of every page). In an editor frame (`?edit=1`) the bridge now answers
+  `page:capture` (a WebP of the page, the part in view, or one section, never above `maxBytes`: quality 0.8 → 0.6 → 0.45, then scaled
+  down), `page:outline` (the page in words, at most 6 KB of JSON) and `page:html` (the markup, scripts removed), and announces
+  `page:size` (its height and width, debounced 150 ms, when the height moved by more than 4 px). `ready` now also carries
+  `canvas: boolean` and `protocol: 1`, and is sent on pages with no sections too.
+- **Who may ask.** The new messages are answered to a listed parent origin only, and addressed to it, never `'*'`. The list is the
+  host's: `<EditModeBridge editorOrigins={[...]}>` (the storefront passes the dashboard origin); `http(s)://localhost`, `127.0.0.1` and
+  `[::1]` are listed outside production. Any other origin, an opaque (`'null'`) one included, gets no reply. The old messages
+  (`block:select`, `tab:active`, `blocks:set`, `refresh`) and their `'*'` replies are unchanged (the mobile WebView depends on them).
+- **`?edit=1&canvas=1`** (`useCanvasMode()` from `edit-mode`): the page holds still and is complete for a picture: animations and
+  transitions run to their end, `content-visibility` is forced visible, every image is eager (also ones added later), an autoplaying
+  video shows its poster, the editor's selection outlines are hidden. Hosts ask `useCanvasMode()` to keep their pop-ups, banners and
+  embeds closed; the kit's cookie banner does (`consentBannerWanted(offers, decision, marketing)`: `consentPending` except on the
+  canvas; the footer's preferences link keeps reading `consentPending`).
+- `data-qk-block-variant` on the editable section wrapper (the outline reads it).
+
+### Changed
+
+- The editor's section capture (`block:captured`, JPEG, long edge 1000 px) and the new page captures go through ONE rasteriser
+  (`capture-adapter.ts`), now `@zumer/snapdom` 3.10.0 (MIT) instead of `html-to-image`: the same picture within 0.02 points of pixel
+  difference from a browser screenshot, about 4x faster (median 114 ms against 465 to 522 on real editor frames), and it runs in Firefox,
+  where `html-to-image` throws. Loaded by a dynamic import inside the edit-mode chunk only; a shopper's page downloads none of it.
+  `html-to-image` is no longer a dependency.
+- `waitForSectionSettled` and `CAPTURE_PENDING_CAP_MS` moved to `page-capture.ts` (still exported from `edit-mode-active`).
+
 ## 0.6.0-liquid.7 - 2026-12-09 (prerelease, dist-tag `liquid`; prepared, not published; builds on liquid.6)
 
 ### Added
