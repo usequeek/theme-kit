@@ -1,6 +1,7 @@
 'use client';
 
 import { createContext, createElement, useCallback, useContext, useLayoutEffect, useSyncExternalStore, type JSX, type ReactNode } from 'react';
+import { localStore } from '../utils/safe-storage';
 
 /**
  * Consent is keyed by vendor id inside one shared localStorage record — the
@@ -36,18 +37,14 @@ type ConsentStore = Record<string, ConsentRecord>;
 
 function readStore(): ConsentStore {
   try {
-    return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+    return JSON.parse(localStore.get(STORAGE_KEY) || '{}');
   } catch {
     return {};
   }
 }
 
 function writeStore(store: ConsentStore): void {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
-  } catch {
-    /* noop */
-  }
+  localStore.set(STORAGE_KEY, JSON.stringify(store));
 }
 
 /**

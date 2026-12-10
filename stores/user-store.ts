@@ -3,6 +3,7 @@
 import { createStore } from 'zustand/vanilla';
 import { bindStore } from './bind-store';
 import { createJSONStorage, persist } from 'zustand/middleware';
+import { localStore } from '../utils/safe-storage';
 
 export interface StorefrontUser {
   id: string;
@@ -65,9 +66,9 @@ const STORAGE_KEY = 'queek-storefront-user';
 let memoryOnly = false;
 
 const userStorage = {
-  getItem: (name: string): string | null => (memoryOnly || typeof window === 'undefined' ? null : localStorage.getItem(name)),
-  setItem: (name: string, value: string): void => { if (!memoryOnly && typeof window !== 'undefined') localStorage.setItem(name, value); },
-  removeItem: (name: string): void => { if (typeof window !== 'undefined') localStorage.removeItem(name); },
+  getItem: (name: string): string | null => (memoryOnly ? null : localStore.get(name)),
+  setItem: (name: string, value: string): void => { if (!memoryOnly) localStore.set(name, value); },
+  removeItem: (name: string): void => { localStore.remove(name); },
 };
 
 export const userStore = createStore<UserState>()(
