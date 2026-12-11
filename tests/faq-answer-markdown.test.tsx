@@ -10,7 +10,7 @@ import { CoreFaqBlock } from '../shared-blocks/faq';
 
 function answerHtml(answer: string): string {
   const html = renderToStaticMarkup(React.createElement(CoreFaqBlock, { items: [{ question: 'Q?', answer }] }));
-  const match = html.match(/<div class="core-block-faq__answer">([\s\S]*?)<\/div><\/details>/);
+  const match = html.match(/<div class="core-block-faq__answer"[^>]*>([\s\S]*?)<\/div><\/details>/);
 
   return match ? match[1] : '';
 }

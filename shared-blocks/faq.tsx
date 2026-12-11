@@ -10,11 +10,11 @@ import { renderMarkdown } from '../utils/markdown';
  */
 const FORMATTED_ANSWER = /\n|\*|_|\[|`/;
 
-function FaqAnswer({ answer }: { answer: unknown }): JSX.Element {
+function FaqAnswer({ answer, at }: { answer: unknown; at: number }): JSX.Element {
   const text = typeof answer === 'string' ? answer : '';
 
   return (
-    <div className="core-block-faq__answer">{FORMATTED_ANSWER.test(text) ? renderMarkdown(text) : text}</div>
+    <div className="core-block-faq__answer" data-queek-field={`items.${at}.answer`} data-queek-kind="richtext">{FORMATTED_ANSWER.test(text) ? renderMarkdown(text) : text}</div>
   );
 }
 
@@ -35,7 +35,7 @@ export function CoreFaqBlock({ heading, items }: FaqBlockData): JSX.Element | nu
         {safeItems.map((item, index) => (
           <details key={index} className="core-block-faq__item">
             <summary className="core-block-faq__question">
-              <span>{item.question}</span>
+              <span data-queek-field={`items.${index}.question`} data-queek-kind="text">{item.question}</span>
               <svg
                 className="core-block-faq__chevron"
                 width="18"
@@ -51,7 +51,7 @@ export function CoreFaqBlock({ heading, items }: FaqBlockData): JSX.Element | nu
                 <polyline points="6 9 12 15 18 9" />
               </svg>
             </summary>
-            <FaqAnswer answer={item.answer} />
+            <FaqAnswer answer={item.answer} at={index} />
           </details>
         ))}
       </div>

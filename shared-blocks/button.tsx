@@ -25,6 +25,8 @@ export function CoreButtonBlock({ text, url, bg_color, text_color }: ButtonBlock
           href={url}
           className="core-block-button"
           style={hasCustomStyle ? style : undefined}
+          data-queek-field="text"
+          data-queek-kind="button"
         >
           {label}
         </Link>
@@ -33,6 +35,8 @@ export function CoreButtonBlock({ text, url, bg_color, text_color }: ButtonBlock
           type="button"
           className="core-block-button"
           style={hasCustomStyle ? style : undefined}
+          data-queek-field="text"
+          data-queek-kind="button"
         >
           {label}
         </button>

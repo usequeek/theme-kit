@@ -21,7 +21,7 @@ export function CoreTableBlock({ headers, rows }: TableBlockData): JSX.Element |
             <thead className="core-block-table__head">
               <tr>
                 {safeHeaders.map((header, i) => (
-                  <th key={i} className="core-block-table__th">
+                  <th key={i} className="core-block-table__th" data-queek-field={`headers.${i}`} data-queek-kind="text">
                     {header}
                   </th>
                 ))}
@@ -32,7 +32,7 @@ export function CoreTableBlock({ headers, rows }: TableBlockData): JSX.Element |
             {safeRows.map((row, rowIndex) => (
               <tr key={rowIndex} className="core-block-table__row">
                 {(Array.isArray(row) ? row : []).map((cell, cellIndex) => (
-                  <td key={cellIndex} className="core-block-table__cell">
+                  <td key={cellIndex} className="core-block-table__cell" data-queek-field={`rows.${rowIndex}.${cellIndex}`} data-queek-kind="text">
                     {cell}
                   </td>
                 ))}

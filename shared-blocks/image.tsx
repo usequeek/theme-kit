@@ -11,7 +11,7 @@ import { Image } from '../components/image';
 export function CoreImageBlock({ url, alt, caption }: ImageBlockData): JSX.Element {
   return (
     <section className="core-block core-block-image">
-      <figure className="core-block-image__figure">
+      <figure className="core-block-image__figure" data-queek-field="url" data-queek-kind="image">
         <Image
           src={url || undefined}
           alt={alt ?? ''}
@@ -23,7 +23,7 @@ export function CoreImageBlock({ url, alt, caption }: ImageBlockData): JSX.Eleme
             variant: 'photo',
           }}
         />
-        {caption ? <figcaption className="core-block-image__caption">{caption}</figcaption> : null}
+        {caption ? <figcaption className="core-block-image__caption" data-queek-field="caption" data-queek-kind="text">{caption}</figcaption> : null}
       </figure>
     </section>
   );

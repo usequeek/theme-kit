@@ -44,9 +44,10 @@ function MarkdownLink({ href, children, ...rest }: ComponentPropsWithoutRef<'a'>
   );
 }
 
-export function Markdown({ children, className }: { children: string; className?: string }): JSX.Element {
+/** `field`: the block setting this text is (`data-queek-field`, kind richtext): the store canvas edits it as paragraphs. */
+export function Markdown({ children, className, field }: { children: string; className?: string; field?: string }): JSX.Element {
   return (
-    <div className={className}>
+    <div className={className} {...(field ? { 'data-queek-field': field, 'data-queek-kind': 'richtext' } : {})}>
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ img: MarkdownImage, a: MarkdownLink }}>
         {children ?? ''}
       </ReactMarkdown>

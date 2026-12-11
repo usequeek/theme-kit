@@ -27,8 +27,8 @@ export function CoreCalloutBlock({ markdown, tone = 'info', title }: CalloutBloc
           {TONE_ICON[resolvedTone]}
         </span>
         <div className="core-block-callout__content">
-          {title ? <p className="core-block-callout__title">{title}</p> : null}
-          <Markdown className="core-block-callout__body">{markdown ?? ''}</Markdown>
+          {title ? <p className="core-block-callout__title" data-queek-field="title" data-queek-kind="heading">{title}</p> : null}
+          <Markdown className="core-block-callout__body" field="markdown">{markdown ?? ''}</Markdown>
         </div>
       </div>
     </section>

@@ -18,7 +18,7 @@ import { Markdown } from '../components/markdown';
 export function CoreContentDefaultBlock({ markdown }: ContentBlockData): JSX.Element {
   return (
     <section className="core-block core-block-content">
-      <Markdown className="core-block-content__body">{markdown ?? ''}</Markdown>
+      <Markdown className="core-block-content__body" field="markdown">{markdown ?? ''}</Markdown>
     </section>
   );
 }

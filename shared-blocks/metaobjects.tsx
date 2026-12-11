@@ -29,7 +29,7 @@ export function CoreMetaobjectsBlock({
 
   return (
     <section className={`core-block core-block-metaobjects core-block-metaobjects--${layout}`}>
-      {title ? <h2 className="core-block-metaobjects__title">{title}</h2> : null}
+      {title ? <h2 className="core-block-metaobjects__title" data-queek-field="title" data-queek-kind="heading">{title}</h2> : null}
       <div className={`core-block-metaobjects__list core-block-metaobjects__list--${layout}`}>
         {safeEntries.map((entry) =>
           definition?.has_pages ? (

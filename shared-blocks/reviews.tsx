@@ -28,7 +28,7 @@ export function CoreReviewsBlock(props: ReviewsBlockData): JSX.Element {
     >
       {(title || summary.total_reviews > 0) && (
         <header className="core-block-reviews__header">
-          {title ? <h2 className="core-block-reviews__title">{title}</h2> : null}
+          {title ? <h2 className="core-block-reviews__title" data-queek-field="title" data-queek-kind="heading">{title}</h2> : null}
           {summary.total_reviews > 0 && (
             <div className="core-block-reviews__summary" aria-label="Average rating">
               <Stars rating={summary.average_rating} />

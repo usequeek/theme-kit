@@ -28,7 +28,7 @@ export function CoreProductQaBlock(props: ProductQaBlockData): JSX.Element {
   return (
     <section className="core-block core-block-product-qa" data-loading={isLoading ? 'true' : undefined}>
       <header className="core-block-product-qa__header">
-        {title ? <h2 className="core-block-product-qa__title">{title}</h2> : null}
+        {title ? <h2 className="core-block-product-qa__title" data-queek-field="title" data-queek-kind="heading">{title}</h2> : null}
         <AskQuestionPanel productSlug={props.product_slug} />
       </header>
 
