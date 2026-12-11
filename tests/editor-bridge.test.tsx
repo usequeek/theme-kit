@@ -321,7 +321,7 @@ describe('ActiveBridge: ready, size, canvas, and the origin list', () => {
       const calls = parent.postMessage.mock.calls;
       const ready = calls.filter(([payload]) => payload.type === 'ready');
       expect(ready).toHaveLength(1);
-      expect(ready[0]).toEqual([{ source: 'queek-storefront', type: 'ready', canvas: true, protocol: 1 }, '*']);
+      expect(ready[0]).toEqual([{ source: 'queek-storefront', type: 'ready', canvas: true, protocol: 1, status: null }, '*']);
       expect(calls.filter(([payload]) => payload.type === 'page:size')).toHaveLength(1);
       expect(calls.find(([payload]) => payload.type === 'page:size')?.[1]).toBe(DASHBOARD);
       expect(document.documentElement.getAttribute('data-qk-canvas')).toBe('1');
