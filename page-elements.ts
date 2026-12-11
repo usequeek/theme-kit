@@ -56,7 +56,56 @@ export function targetOf(node: EventTarget | null): Target | null {
   return { el, index, path, kind: el.getAttribute('data-queek-kind'), editable: index !== null && Number.isInteger(index) };
 }
 
+/** The element's own box in document CSS px (like `section:rects`), so the dashboard can anchor its floating bar below it. */
+export interface ElementRect {
+  top: number;
+  left: number;
+  width: number;
+  height: number;
+}
+
+export function rectOf(el: Element): ElementRect {
+  const box = el.getBoundingClientRect();
+  return { top: Math.round(box.top + window.scrollY), left: Math.round(box.left + window.scrollX), width: Math.round(box.width), height: Math.round(box.height) };
+}
+
 let label: HTMLElement | null = null;
+let selected: { index: number | null; path: string; last: string } | null = null;
+let rectTimer: ReturnType<typeof setTimeout> | undefined;
+export const ELEMENT_RECT_DEBOUNCE_MS = 100;
+
+/** The marked element for the selection, found again after a re-render replaced the node. */
+function selectedElement(): HTMLElement | null {
+  if (!selected) return null;
+  const root = selected.index === null ? document : document.querySelector<HTMLElement>(`[data-qk-block-index="${selected.index}"]`);
+  if (!root) return null;
+  return Array.from(root.querySelectorAll<HTMLElement>(FIELD)).find((el) => el.getAttribute('data-queek-field') === selected!.path) ?? null;
+}
+
+/** `element:rect {index, path, rect}` for the selected element, only when it moved (rect is null when the element is gone). */
+function sendSelectedRect(force = false): void {
+  if (!selected) return;
+  const el = selectedElement();
+  const rect = el ? rectOf(el) : null;
+  const key = JSON.stringify(rect);
+  if (!force && key === selected.last) return;
+  selected.last = key;
+  send({ type: 'element:rect', index: selected.index, path: selected.path, rect });
+}
+
+function soonRect(): void {
+  if (!selected) return;
+  clearTimeout(rectTimer);
+  rectTimer = setTimeout(() => sendSelectedRect(), ELEMENT_RECT_DEBOUNCE_MS);
+}
+
+/** The dashboard let go of the element (`element:deselect`), or another thing was selected. */
+export function clearSelectedElement(): void {
+  selected = null;
+  clearTimeout(rectTimer);
+}
+
+const SECTION_LABEL_CSS = `.qk-editable-block::after, .qk-editable-block[data-qk-selected="1"]::after { display: none !important; }`;
 let outlined: HTMLElement | null = null;
 let editing: { el: HTMLElement; before: string; target: Target } | null = null;
 
@@ -134,7 +183,8 @@ export function installElementLayer(): () => void {
     const target = targetOf(e.target);
     if (!target) return;
     if (editing?.el === target.el) return;
-    send({ type: 'element:click', index: target.index, path: target.path, kind: target.kind, editable: target.editable });
+    selected = { index: target.index, path: target.path, last: JSON.stringify(rectOf(target.el)) };
+    send({ type: 'element:click', index: target.index, path: target.path, kind: target.kind, editable: target.editable, rect: rectOf(target.el) });
     // An image or rich text opens the dashboard's own control (a media picker, paragraphs): the page never follows the link it sits in.
     if (target.kind === 'image' || target.kind === 'richtext') e.preventDefault();
     else if (target.editable && (target.kind === 'heading' || target.kind === 'text' || target.kind === 'button' || target.kind === 'link')) {
@@ -157,6 +207,18 @@ export function installElementLayer(): () => void {
   const onFocusOut = (e: FocusEvent): void => {
     if (editing && e.target === editing.el) commit();
   };
+  // The page's own element label ("Heading") is the only label: the section's raw type name (the storefront's `::after` on a hovered or
+  // selected section) is hidden while the element layer runs.
+  const style = document.createElement('style');
+  style.setAttribute('data-qk-element-style', '');
+  style.textContent = SECTION_LABEL_CSS;
+  document.head.appendChild(style);
+  window.addEventListener('scroll', soonRect, { passive: true });
+  window.addEventListener('resize', soonRect);
+  const resizer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(soonRect) : null;
+  resizer?.observe(document.documentElement);
+  const mutations = typeof MutationObserver !== 'undefined' ? new MutationObserver(soonRect) : null;
+  mutations?.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
   document.addEventListener('mouseover', onOver);
   document.addEventListener('click', onClick, true);
   document.addEventListener('keydown', onKey, true);
@@ -168,6 +230,12 @@ export function installElementLayer(): () => void {
     document.removeEventListener('focusout', onFocusOut);
     cancel();
     hideLabel();
+    style.remove();
+    window.removeEventListener('scroll', soonRect);
+    window.removeEventListener('resize', soonRect);
+    resizer?.disconnect();
+    mutations?.disconnect();
+    clearSelectedElement();
   };
 }
 

@@ -8,7 +8,7 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: nav.refresh }) 
 
 import { resetEditorOrigins, setEditorOrigins } from '../editor-origins';
 import { collectSectionRects, resetSectionRects, RECTS_DEBOUNCE_MS, startSectionRects } from '../page-bridge';
-import { installElementLayer, isElementsUrl, kindLabel, sanitiseFieldValue, targetOf } from '../page-elements';
+import { ELEMENT_RECT_DEBOUNCE_MS, clearSelectedElement, installElementLayer, isElementsUrl, kindLabel, sanitiseFieldValue, targetOf } from '../page-elements';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -183,6 +183,48 @@ describe('element hover, select and plain-text editing', () => {
     click(dh);
     expect(posted('element:click')[0][0]).toMatchObject({ index: null, kind: 'heading', editable: false });
     expect(dh.hasAttribute('contenteditable')).toBe(false);
+  });
+});
+
+describe('the selected element\'s box follows it, and the section type label is gone', () => {
+  let undo: () => void;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    undo = installElementLayer();
+  });
+  afterEach(() => undo());
+  const posted = (type: string) => parent.postMessage.mock.calls.filter(([m]) => m.type === type);
+  const box = (top: number): DOMRect => ({ top, left: 10, width: 200, height: 40, right: 210, bottom: top + 40, x: 10, y: top, toJSON: () => ({}) }) as DOMRect;
+
+  it('element:click carries rect in document px; a scroll or re-render sends element:rect once, debounced, only when it moved', () => {
+    const h = document.getElementById('h')!;
+    let top = 100;
+    h.getBoundingClientRect = () => box(top);
+    Object.defineProperty(window, 'scrollY', { value: 50, configurable: true });
+    h.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    expect(posted('element:click')[0][0].rect).toEqual({ top: 150, left: 10, width: 200, height: 40 });
+    window.dispatchEvent(new Event('scroll'));
+    vi.advanceTimersByTime(ELEMENT_RECT_DEBOUNCE_MS + 10);
+    expect(posted('element:rect')).toHaveLength(0);
+    top = 300;
+    for (let i = 0; i < 3; i += 1) window.dispatchEvent(new Event('scroll'));
+    vi.advanceTimersByTime(ELEMENT_RECT_DEBOUNCE_MS + 10);
+    expect(posted('element:rect')).toHaveLength(1);
+    expect(posted('element:rect')[0][0]).toMatchObject({ index: 0, path: 'images.0.title', rect: { top: 350 } });
+    expect(posted('element:rect')[0][1]).toBe(DASHBOARD);
+    clearSelectedElement();
+    top = 500;
+    window.dispatchEvent(new Event('scroll'));
+    vi.advanceTimersByTime(ELEMENT_RECT_DEBOUNCE_MS + 10);
+    expect(posted('element:rect')).toHaveLength(1);
+    Object.defineProperty(window, 'scrollY', { value: 0, configurable: true });
+  });
+
+  it('while the layer runs the section\'s own type label is hidden; the undo brings it back', () => {
+    expect(document.querySelector('style[data-qk-element-style]')?.textContent).toContain('.qk-editable-block::after');
+    undo();
+    expect(document.querySelector('style[data-qk-element-style]')).toBeNull();
+    undo = installElementLayer();
   });
 });
 
