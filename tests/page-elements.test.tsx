@@ -200,3 +200,56 @@ describe('ready carries the HTTP status', () => {
     vi.restoreAllMocks();
   });
 });
+
+describe('section:preview applies a setting at once', () => {
+  beforeEach(() => {
+    vi.useRealTimers();
+    document.body.innerHTML = PAGE;
+  });
+
+  it('CSS variables and data attributes land on the section wrapper; bad names and values are dropped', async () => {
+    const { applySectionPreview, clearSectionPreview } = await import('../page-preview');
+    const el = document.querySelector<HTMLElement>('[data-qk-block-index="0"]')!;
+    const taken = applySectionPreview(0, { '--bg': '#112233', '--pad': '24px', 'color': 'red', '--evil': 'url(http://x)', '--semi': 'a;b' }, { 'data-align': 'center', 'data-qk-block-index': '9', onclick: 'x()', 'data-ok': 'a<b' });
+    expect(taken).toBe(3);
+    expect(el.style.getPropertyValue('--bg')).toBe('#112233');
+    expect(el.style.getPropertyValue('--pad')).toBe('24px');
+    expect(el.style.getPropertyValue('--evil')).toBe('');
+    expect(el.getAttribute('data-align')).toBe('center');
+    expect(el.getAttribute('data-qk-block-index')).toBe('0');
+    expect(el.hasAttribute('onclick')).toBe(false);
+    clearSectionPreview(0);
+    expect(el.style.getPropertyValue('--bg')).toBe('');
+    expect(el.hasAttribute('data-align')).toBe(false);
+    expect(applySectionPreview(7, { '--x': '1' })).toBe(0);
+  });
+
+  it('goes away by itself when the section\'s own markup is replaced by the real render', async () => {
+    const { applySectionPreview } = await import('../page-preview');
+    const el = document.querySelector<HTMLElement>('[data-qk-block-index]')!;
+    applySectionPreview(0, { '--bg': 'red' }, { 'data-tone': 'dark' });
+    el.setAttribute('class', 'x'); // an attribute change is not a render
+    await Promise.resolve();
+    expect(el.style.getPropertyValue('--bg')).toBe('red');
+    el.appendChild(document.createElement('p'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(el.style.getPropertyValue('--bg')).toBe('');
+    expect(el.hasAttribute('data-tone')).toBe(false);
+  });
+});
+
+describe('a draft streamed while a section is typed in waits for the caret', () => {
+  it('holds the newest draft until the editing ends, then applies it', async () => {
+    const { useEditPreviewStore } = await import('../stores/edit-preview-store');
+    const state = () => useEditPreviewStore.getState();
+    state().setBlocks([{ type: 'a' }] as never);
+    state().setEditingIndex(2);
+    state().setBlocks([{ type: 'b' }] as never);
+    state().setBlocks([{ type: 'c' }] as never);
+    expect(state().blocks).toEqual([{ type: 'a' }]);
+    state().setEditingIndex(null);
+    expect(state().blocks).toEqual([{ type: 'c' }]);
+    state().setBlocks([{ type: 'd' }] as never);
+    expect(state().blocks).toEqual([{ type: 'd' }]);
+  });
+});

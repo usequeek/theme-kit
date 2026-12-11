@@ -12,6 +12,10 @@ interface EditPreviewState {
    *  already saved at that moment. */
   refreshSeq: number;
   setBlocks: (blocks: Block[]) => void;
+  /** The section being typed in on the page (inline editing): a draft streamed meanwhile waits for it (`setEditingIndex(null)`). */
+  editingIndex: number | null;
+  deferred: Block[] | null;
+  setEditingIndex: (index: number | null) => void;
   markRefreshRequested: () => void;
   /** Yield to the server, unless the draft is newer than the refresh that produced it. */
   reconcile: () => void;
@@ -46,7 +50,14 @@ export const useEditPreviewStore = create<EditPreviewState>()((set, get) => ({
   blocks: null,
   streamedSeq: 0,
   refreshSeq: 0,
-  setBlocks: (blocks) => set({ blocks, streamedSeq: nextSeq() }),
+  editingIndex: null,
+  deferred: null,
+  // A section being typed in is never re-rendered under the caret: the newest draft waits and lands the moment the editing ends.
+  setBlocks: (blocks) => (get().editingIndex !== null ? set({ deferred: blocks }) : set({ blocks, streamedSeq: nextSeq() })),
+  setEditingIndex: (index) => {
+    const waiting = index === null ? get().deferred : null;
+    set(waiting ? { editingIndex: null, deferred: null, blocks: waiting, streamedSeq: nextSeq() } : { editingIndex: index, ...(index === null ? { deferred: null } : {}) });
+  },
   markRefreshRequested: () => set({ refreshSeq: nextSeq() }),
   reconcile: () => {
     // Typing DURING the save round trip is the case this protects: the payload

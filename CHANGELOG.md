@@ -7,6 +7,8 @@ policy. Versions before this file started are in the git tags.
 
 ### Added
 
+- **Instant setting preview** (`section:preview {index, vars, attrs}`, editor origin only): CSS variables (`--name`) and `data-*` attributes land on the section wrapper at once, before the real render; `{clear:true}` removes them, and they remove themselves when the section's markup is replaced. Names and values are allow-listed (no `data-qk-*`, no `url()`/`expression()`).
+- A draft streamed (`blocks:set`) while a section is being typed in (`field:edit`) waits for the caret; the newest one applies when editing ends. Only sections whose signature changed are re-rendered (already the case in `DraftLiquidBlock`).
 - **Store canvas bridge** (the merchant dashboard's board of every page). In an editor frame (`?edit=1`) the bridge now answers
   `page:capture` (a WebP of the page, the part in view, or one section, never above `maxBytes`: quality 0.8 → 0.6 → 0.45, then scaled
   down), `page:outline` (the page in words, at most 6 KB of JSON) and `page:html` (the markup, scripts removed), and announces

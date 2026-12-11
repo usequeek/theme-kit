@@ -8,6 +8,7 @@
  * their elements can be selected (for Queek AI's context) but never edited (`editable: false`).
  */
 import { editorTargets } from './editor-origins';
+import { useEditPreviewStore } from './stores/edit-preview-store';
 
 const MESSAGE_SOURCE = 'queek-storefront';
 const FIELD = '[data-queek-field]';
@@ -84,6 +85,7 @@ function commit(): void {
   if (!editing) return;
   const { el, before, target } = editing;
   editing = null;
+  useEditPreviewStore.getState().setEditingIndex(null);
   el.removeAttribute('contenteditable');
   const value = sanitiseFieldValue(el.innerText ?? el.textContent ?? '');
   if (value === sanitiseFieldValue(before)) {
@@ -98,6 +100,7 @@ function cancel(): void {
   if (!editing) return;
   const { el, before } = editing;
   editing = null;
+  useEditPreviewStore.getState().setEditingIndex(null);
   el.removeAttribute('contenteditable');
   el.textContent = before;
 }
@@ -108,6 +111,7 @@ function startEditing(target: Target): void {
   hideLabel();
   const el = target.el;
   editing = { el, before: el.textContent ?? '', target };
+  useEditPreviewStore.getState().setEditingIndex(target.index);
   el.setAttribute('contenteditable', 'plaintext-only');
   if (el.contentEditable !== 'plaintext-only') el.setAttribute('contenteditable', 'true');
   el.focus();
