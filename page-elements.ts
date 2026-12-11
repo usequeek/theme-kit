@@ -13,7 +13,7 @@ import { useEditPreviewStore } from './stores/edit-preview-store';
 const MESSAGE_SOURCE = 'queek-storefront';
 const FIELD = '[data-queek-field]';
 const SECTION = '[data-qk-block-index]';
-const KIND_LABELS: Record<string, string> = { heading: 'Heading', text: 'Text', image: 'Image', button: 'Button', link: 'Link' };
+const KIND_LABELS: Record<string, string> = { heading: 'Heading', text: 'Text', richtext: 'Text', image: 'Image', button: 'Button', link: 'Link' };
 /** A plain-text value over this is cut, never posted whole. */
 export const FIELD_VALUE_MAX = 2000;
 
@@ -135,7 +135,9 @@ export function installElementLayer(): () => void {
     if (!target) return;
     if (editing?.el === target.el) return;
     send({ type: 'element:click', index: target.index, path: target.path, kind: target.kind, editable: target.editable });
-    if (target.editable && target.kind !== 'image' && (target.kind === 'heading' || target.kind === 'text' || target.kind === 'button' || target.kind === 'link')) {
+    // An image or rich text opens the dashboard's own control (a media picker, paragraphs): the page never follows the link it sits in.
+    if (target.kind === 'image' || target.kind === 'richtext') e.preventDefault();
+    else if (target.editable && (target.kind === 'heading' || target.kind === 'text' || target.kind === 'button' || target.kind === 'link')) {
       e.preventDefault();
       startEditing(target);
     }

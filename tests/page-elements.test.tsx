@@ -58,6 +58,7 @@ describe('the element layer is opt-in', () => {
   it('labels and plain-text cleaning', () => {
     expect(kindLabel('heading')).toBe('Heading');
     expect(kindLabel('image')).toBe('Image');
+    expect(kindLabel('richtext')).toBe('Text');
     expect(kindLabel(null)).toBe('Element');
     expect(sanitiseFieldValue('  A\u0000 line\n\nbreak   here ')).toBe('A line break here');
     expect(sanitiseFieldValue('x'.repeat(5000))).toHaveLength(2000);
