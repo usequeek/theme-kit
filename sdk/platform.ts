@@ -21,6 +21,8 @@
  * only ever load storefront-channel content, and the API re-derives and forces
  * the platform regardless.
  */
+import { localStore } from '../utils/safe-storage';
+
 export type Platform = 'storefront' | 'instore_qr';
 
 let activePlatform: Platform = 'storefront';
@@ -59,12 +61,12 @@ export function platformScopedStorage(): {
   removeItem: (name: string) => void;
 } {
   return {
-    getItem: (name) => (typeof window === 'undefined' ? null : localStorage.getItem(platformScopedKey(name))),
+    getItem: (name) => localStore.get(platformScopedKey(name)),
     setItem: (name, value) => {
-      if (typeof window !== 'undefined') localStorage.setItem(platformScopedKey(name), value);
+      localStore.set(platformScopedKey(name), value);
     },
     removeItem: (name) => {
-      if (typeof window !== 'undefined') localStorage.removeItem(platformScopedKey(name));
+      localStore.remove(platformScopedKey(name));
     },
   };
 }

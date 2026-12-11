@@ -340,7 +340,7 @@ describe('ActiveBridge: ready goes to the editor, not to everyone', () => {
 });
 
 describe('ActiveBridge: ready, size, canvas, and the origin list', () => {
-  it('announces ready{canvas, protocol:1} once, to the editor origin and never '*', starts the page size, answers a listed origin only', async () => {
+  it("announces ready{canvas, protocol:1} once, to the editor origin and never '*', starts the page size, answers a listed origin only", async () => {
     vi.resetModules();
     setUrl('?edit=1&canvas=1');
     const parent = fakeParent();

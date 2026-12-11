@@ -3,7 +3,15 @@
 All notable changes to `@usequeek/theme-kit`. See the README for the versioning
 policy. Versions before this file started are in the git tags.
 
-## 0.6.0-liquid.8 - 2026-12-11 (prerelease, dist-tag `liquid`; prepared, not published; builds on liquid.7)
+## 0.6.0-liquid.9 - 2026-12-11 (prerelease, dist-tag `liquid`; builds on the published liquid.8)
+
+The store canvas release. In one list (details below): the editor bridge answers the dashboard's board (`page:capture`, `page:outline`,
+`page:html`, `page:size`, `key`, `wheel`, `section:rects`); `?edit=1&elements=1` adds the element layer (hover and select with a blue
+outline and type tag, plain-text editing in place after a second click, `element:click` / `element:rect` / `element:deselect`,
+`field:edit`); themes and the framework's own blocks mark what a merchant may edit with `data-queek-field` / `data-queek-kind`
+(kinds heading, text, richtext, image, button, link); `section:preview` shows a setting at once; `blocks:set` honours `changed` /
+`editing` hints and never re-renders a section under the caret; the live frame is as tall as its page and never scrolls; `ready` goes
+to the editor origin only. Includes everything of liquid.8 (the never-throwing storage door).
 
 ### Added
 
@@ -44,6 +52,19 @@ policy. Versions before this file started are in the git tags.
   where `html-to-image` throws. Loaded by a dynamic import inside the edit-mode chunk only; a shopper's page downloads none of it.
   `html-to-image` is no longer a dependency.
 - `waitForSectionSettled` and `CAPTURE_PENDING_CAP_MS` moved to `page-capture.ts` (still exported from `edit-mode-active`).
+
+## 0.6.0-liquid.8 - 2026-12-10 (prerelease, dist-tag `liquid`; prepared, not published; builds on liquid.7)
+
+### Fixed
+
+- A browser that blocks site storage (third-party cookies off, the store inside an iframe, some privacy settings and extensions) throws a
+  SecurityError on a bare read of `window.localStorage`, and the kit read it unguarded: the customer token (`getAccessToken`,
+  `setAuthTokens`, the SDK's token adapter), the persisted cart and user stores (`platformScopedStorage`, the user store), the cookie
+  answer (`useAnalyticsConsent`) and the follow card's dismissal. Any of them could take a whole page down. Every storage access now goes
+  through one door, `utils/safe-storage.ts` (`localStore`, `sessionStore`): it never throws, and where the browser's storage is
+  unreachable it keeps the value in memory for the page view, so a sign-in, a cart or a consent answer stays consistent until the page
+  reloads. Nothing changes where storage works. Guarded by `tests/safe-storage-guard.test.ts` (no other file touches the globals) and
+  `tests/safe-storage-blocked.test.tsx`.
 
 ## 0.6.0-liquid.7 - 2026-12-09 (prerelease, dist-tag `liquid`; prepared, not published; builds on liquid.6)
 

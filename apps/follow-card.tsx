@@ -10,6 +10,7 @@ import { formatCount } from '../utils/format';
 import { navigateTo } from '../utils/navigate';
 import { Image } from '../components/image';
 import { useFooterInView } from '../hooks/use-footer-in-view';
+import { localStore } from '../utils/safe-storage';
 
 interface FollowData {
   following: boolean;
@@ -21,7 +22,7 @@ const DISMISS_KEY = 'queek_follow_card_dismissed';
 
 function getDismissedVendors(): string[] {
   try {
-    return JSON.parse(localStorage.getItem(DISMISS_KEY) || '[]');
+    return JSON.parse(localStore.get(DISMISS_KEY) || '[]');
   } catch {
     return [];
   }
@@ -32,7 +33,7 @@ function persistDismiss(vendorId: string) {
     const list = getDismissedVendors();
     if (!list.includes(vendorId)) {
       list.push(vendorId);
-      localStorage.setItem(DISMISS_KEY, JSON.stringify(list));
+      localStore.set(DISMISS_KEY, JSON.stringify(list));
     }
   } catch { /* noop */ }
 }

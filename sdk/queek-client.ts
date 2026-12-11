@@ -5,6 +5,7 @@ import { triggerReauth } from './error-handler';
 import { isLockedPagesMode, needsHardNavigation, setLockedNavigation } from './locked-navigation';
 import { getActivePlatform } from './platform';
 import { getBrowserMarketId, isMarketPricedPath, withMarketPath } from '../utils/market';
+import { localStore } from '../utils/safe-storage';
 
 // This file is 'use client' — every export here only ever runs in the browser.
 // ALWAYS same-origin-relative, on purpose: the host app's `next.config` rewrite
@@ -22,10 +23,11 @@ const ACCESS_KEY = 'queek_client_access_token';
 const REFRESH_KEY = 'queek_client_refresh_token';
 
 // SSR-safe localStorage adapter — tokens survive page refresh
+// (where the browser blocks site storage, the safe store keeps them in memory for the page view)
 const localStorageAdapter: StorageAdapter = {
-  getItem: (key) => (typeof window !== 'undefined' ? localStorage.getItem(key) : null),
-  setItem: (key, value) => { if (typeof window !== 'undefined') localStorage.setItem(key, value); },
-  removeItem: (key) => { if (typeof window !== 'undefined') localStorage.removeItem(key); },
+  getItem: (key) => localStore.get(key),
+  setItem: (key, value) => { localStore.set(key, value); },
+  removeItem: (key) => { localStore.remove(key); },
 };
 
 /**
@@ -68,12 +70,8 @@ function tokenStorage(): StorageAdapter {
 export function enterLockedPagesMode(paths: LockedPagesPaths, options: { adoptionOpen?: boolean; pageLocked?: boolean; isLockedPath?: (href: string) => boolean } = {}): void {
   setLockedNavigation({ pageLocked: options.pageLocked, isLockedPath: options.isLockedPath });
   if (options.adoptionOpen === false && typeof window !== 'undefined') {
-    try {
-      localStorage.removeItem(ACCESS_KEY);
-      localStorage.removeItem(REFRESH_KEY);
-    } catch {
-      // Storage blocked: nothing was kept there either.
-    }
+    localStore.remove(ACCESS_KEY);
+    localStore.remove(REFRESH_KEY);
   }
   if (lockedPaths && lockedPaths.signIn === paths.signIn && lockedPaths.logout === paths.logout && lockedPaths.session === paths.session && lockedPaths.actions === paths.actions) return;
   lockedPaths = { ...paths };
@@ -295,7 +293,7 @@ export function getQueekClient(vendorSlug?: string): QueekClientInstance {
 /** The customer's current access token, or null when signed out or on the server. For one-off requests outside the SDK; never log it. */
 export function getAccessToken(): string | null {
   if (lockedPaths) return memoryAccessToken;
-  return typeof window !== 'undefined' ? localStorage.getItem(ACCESS_KEY) : null;
+  return localStore.get(ACCESS_KEY);
 }
 
 /**
@@ -319,8 +317,8 @@ export function clientAuthHeaders(vendorSlug?: string): Record<string, string> {
 export function setAuthTokens(accessToken: string, refreshToken: string): void {
   // A locked-pages store never keeps a token in storage: its sessions are sealed by the server.
   if (typeof window === 'undefined' || lockedPaths) return;
-  localStorage.setItem(ACCESS_KEY, accessToken);
-  localStorage.setItem(REFRESH_KEY, refreshToken);
+  localStore.set(ACCESS_KEY, accessToken);
+  localStore.set(REFRESH_KEY, refreshToken);
   // Reset cache so the next getQueekClient() reads the new tokens from localStorage.
   resetClientCache();
 }
