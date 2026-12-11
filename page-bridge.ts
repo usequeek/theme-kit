@@ -105,7 +105,7 @@ export function resetPageSize(): void {
   flushSize = null;
 }
 
-const TYPING = 'input, textarea, select, [contenteditable=""], [contenteditable="true"]';
+const TYPING = 'input, textarea, select, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]';
 const FORWARDED_KEYS = new Set(['Escape', 'ArrowUp', 'ArrowDown']);
 
 /**
@@ -125,4 +125,83 @@ export function forwardKey(event: KeyboardEvent): boolean {
   for (const origin of targets) post(window.parent, origin, { type: 'key', key: event.key, meta: event.metaKey, ctrl: event.ctrlKey, shift: event.shiftKey });
   event.preventDefault();
   return true;
+}
+
+export interface SectionRect {
+  /** The section's index in the page's blocks; null for a section the theme draws from the store's records (product, cart, ...). */
+  index: number | null;
+  type: string;
+  variant?: string;
+  /** In the frame's CSS px, from the top-left of the DOCUMENT (add `scrollY` for the viewport). */
+  top: number;
+  left: number;
+  width: number;
+  height: number;
+  /** False on a page drawn from records: its elements can be selected for Queek AI, never edited, no insert handles. */
+  editable: boolean;
+}
+
+/** Every section's rect: the page's own blocks (editable) or, on a page drawn from records, its Liquid sections (not editable). */
+export function collectSectionRects(doc: Document = document): SectionRect[] {
+  const win = doc.defaultView;
+  const scrollX = win?.scrollX ?? 0;
+  const scrollY = win?.scrollY ?? 0;
+  const blocks = Array.from(doc.querySelectorAll<HTMLElement>('[data-qk-block-index]'));
+  const nodes = blocks.length > 0 ? blocks : Array.from(doc.querySelectorAll<HTMLElement>('main [data-qk-section], .qk-section[data-qk-section]'));
+  return nodes.map((el) => {
+    const rect = el.getBoundingClientRect();
+    const isBlock = blocks.length > 0;
+    const section = el.getAttribute('data-qk-section') ?? '';
+    const [type, variant] = isBlock ? [el.getAttribute('data-qk-block-type') ?? '', el.getAttribute('data-qk-block-variant') ?? undefined] : section.split('--');
+    return {
+      index: isBlock ? Number(el.getAttribute('data-qk-block-index')) : null,
+      type: type ?? '',
+      ...(variant ? { variant } : {}),
+      top: Math.round(rect.top + scrollY),
+      left: Math.round(rect.left + scrollX),
+      width: Math.round(rect.width),
+      height: Math.round(rect.height),
+      editable: isBlock,
+    };
+  });
+}
+
+export const RECTS_DEBOUNCE_MS = 150;
+let flushRects: (() => void) | null = null;
+
+/**
+ * `section:rects` {sections, scrollY, viewport:{width,height}, editable}: where every section is, so the dashboard can anchor its floating bar
+ * and place its "+" handles. Sent to the listed editor origin on ready, and again (debounced 150 ms, only when something moved) after a resize,
+ * a scroll, or the DOM changing (a `blocks:set` render, an image loading).
+ */
+export function startSectionRects(): void {
+  if (typeof window === 'undefined' || window.parent === window) return;
+  if (flushRects) return flushRects();
+  let last = '';
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const send = (): void => {
+    const targets = editorTargets();
+    if (targets.length === 0) return;
+    const sections = collectSectionRects();
+    const payload = { type: 'section:rects', sections, scrollY: Math.round(window.scrollY), viewport: { width: document.documentElement.clientWidth, height: window.innerHeight }, editable: sections.length > 0 && sections.every((s) => s.editable) };
+    const key = JSON.stringify([sections, payload.viewport]);
+    if (key === last) return;
+    last = key;
+    for (const origin of targets) post(window.parent, origin, payload);
+  };
+  const soon = (): void => {
+    clearTimeout(timer);
+    timer = setTimeout(send, RECTS_DEBOUNCE_MS);
+  };
+  flushRects = send;
+  send();
+  window.addEventListener('resize', soon);
+  window.addEventListener('scroll', soon, { passive: true });
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(soon).observe(document.documentElement);
+  if (typeof MutationObserver !== 'undefined') new MutationObserver(soon).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
+}
+
+/** Test seam. */
+export function resetSectionRects(): void {
+  flushRects = null;
 }

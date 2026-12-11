@@ -8,7 +8,8 @@ import { useRouter } from 'next/navigation';
 import { rasterise } from './capture-adapter';
 import { applyCanvasMode, isCanvasUrl } from './canvas-mode';
 import { setEditorOrigins } from './editor-origins';
-import { forwardKey, handlePageMessage, startPageSize } from './page-bridge';
+import { forwardKey, handlePageMessage, startPageSize, startSectionRects } from './page-bridge';
+import { installElementLayer, isElementsUrl } from './page-elements';
 import { waitForSectionSettled } from './page-capture';
 
 export { CAPTURE_PENDING_CAP_MS, waitForSectionSettled } from './page-capture';
@@ -117,6 +118,16 @@ function ensureParentListener(): void {
 
 let readyAnnounced = false;
 
+/** The HTTP status this document was served with (navigation timing), or null where the browser does not say: an error page is told apart from a page. */
+function pageStatus(): number | null {
+  try {
+    const entry = performance.getEntriesByType('navigation')[0] as (PerformanceNavigationTiming & { responseStatus?: number }) | undefined;
+    return typeof entry?.responseStatus === 'number' && entry.responseStatus > 0 ? entry.responseStatus : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * `ready`, once per page load, whichever of the page's pieces gets here first (a section's overlay, or the bridge on a page with
  * no sections). `canvas` tells the board this frame is in canvas mode and `protocol` that it understands the `page:*` messages.
@@ -124,7 +135,7 @@ let readyAnnounced = false;
 function announceReady(): void {
   if (readyAnnounced) return;
   readyAnnounced = true;
-  postBlockMessage({ type: 'ready', canvas: isCanvasUrl(), protocol: 1 });
+  postBlockMessage({ type: 'ready', canvas: isCanvasUrl(), protocol: 1, status: pageStatus() });
 }
 
 export function ActiveBlock({
@@ -312,6 +323,8 @@ export function ActiveBridge({ editorOrigins }: { editorOrigins?: readonly strin
     setEditorOrigins(origins ? origins.split('|') : undefined);
     announceReady();
     startPageSize();
+    startSectionRects();
+    const undoElements = isElementsUrl() ? installElementLayer() : undefined;
     const undoCanvas = isCanvasUrl() ? applyCanvasMode() : undefined;
 
     // Suppress in-iframe navigation while editing — clicks on links and
@@ -339,6 +352,7 @@ export function ActiveBridge({ editorOrigins }: { editorOrigins?: readonly strin
 
     return () => {
       undoCanvas?.();
+      undoElements?.();
       document.removeEventListener('click', onClick, true);
       document.removeEventListener('submit', onSubmit, true);
       document.removeEventListener('keydown', forwardKey);

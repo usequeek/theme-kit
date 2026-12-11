@@ -1,0 +1,202 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const nav = vi.hoisted(() => ({ refresh: vi.fn() }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: nav.refresh }) }));
+
+import { resetEditorOrigins, setEditorOrigins } from '../editor-origins';
+import { collectSectionRects, resetSectionRects, RECTS_DEBOUNCE_MS, startSectionRects } from '../page-bridge';
+import { installElementLayer, isElementsUrl, kindLabel, sanitiseFieldValue, targetOf } from '../page-elements';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const DASHBOARD = 'https://dashboard.usequeek.com';
+const parent = { postMessage: vi.fn() };
+
+function frameInside(): void {
+  Object.defineProperty(window, 'parent', { configurable: true, value: parent });
+}
+
+const PAGE = `
+<header data-qk-region="header">Menu</header>
+<main>
+  <div data-qk-block-index="0" data-qk-block-type="gallery" data-qk-block-variant="banner"><h2 id="h" data-qk-field="images.0.title" data-qk-kind="heading">A store worth a look</h2><img id="i" data-qk-field="images.0.url" data-qk-kind="image" alt=""><a id="b" href="/shop" data-qk-field="images.0.cta_label" data-qk-kind="button">Shop</a></div>
+  <div data-qk-block-index="1" data-qk-block-type="content"><p id="p" data-qk-field="markdown" data-qk-kind="text">Words</p></div>
+</main>`;
+
+const DYNAMIC = `<main><section class="qk-section" data-qk-section="products--grid"><h1 id="dh" data-qk-field="title" data-qk-kind="heading">Rice</h1></section></main>`;
+
+function rectOf(top: number, height: number): DOMRect {
+  return { top, left: 0, width: 1000, height, right: 1000, bottom: top + height, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
+}
+
+beforeEach(() => {
+  resetEditorOrigins();
+  resetSectionRects();
+  parent.postMessage.mockClear();
+  document.body.innerHTML = PAGE;
+  setEditorOrigins([DASHBOARD]);
+  frameInside();
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  Object.defineProperty(window, 'parent', { configurable: true, value: window });
+  window.history.replaceState({}, '', '/');
+});
+
+describe('the element layer is opt-in', () => {
+  it('only with edit=1&elements=1', () => {
+    expect(isElementsUrl('?edit=1&elements=1')).toBe(true);
+    expect(isElementsUrl('?elements=1')).toBe(false);
+    expect(isElementsUrl('?edit=1')).toBe(false);
+  });
+
+  it('labels and plain-text cleaning', () => {
+    expect(kindLabel('heading')).toBe('Heading');
+    expect(kindLabel('image')).toBe('Image');
+    expect(kindLabel(null)).toBe('Element');
+    expect(sanitiseFieldValue('  A\u0000 line\n\nbreak   here ')).toBe('A line break here');
+    expect(sanitiseFieldValue('x'.repeat(5000))).toHaveLength(2000);
+  });
+});
+
+describe('section:rects', () => {
+  it('lists each section of the page with type, variant and rect; editable on a page of blocks', () => {
+    const nodes = document.querySelectorAll<HTMLElement>('[data-qk-block-index]');
+    nodes[0].getBoundingClientRect = () => rectOf(100, 400);
+    nodes[1].getBoundingClientRect = () => rectOf(500, 200);
+    const rects = collectSectionRects();
+    expect(rects).toEqual([
+      { index: 0, type: 'gallery', variant: 'banner', top: 100, left: 0, width: 1000, height: 400, editable: true },
+      { index: 1, type: 'content', top: 500, left: 0, width: 1000, height: 200, editable: true },
+    ]);
+  });
+
+  it('a page drawn from the store\'s records: its sections, editable false, no index', () => {
+    document.body.innerHTML = DYNAMIC;
+    const rects = collectSectionRects();
+    expect(rects).toHaveLength(1);
+    expect(rects[0]).toMatchObject({ index: null, type: 'products', variant: 'grid', editable: false });
+  });
+
+  it('is posted to the listed origin on ready, then once per lull when something moved', () => {
+    startSectionRects();
+    const first = parent.postMessage.mock.calls.filter(([m]) => m.type === 'section:rects');
+    expect(first).toHaveLength(1);
+    expect(first[0][1]).toBe(DASHBOARD);
+    expect(first[0][0]).toMatchObject({ source: 'queek-storefront', type: 'section:rects', editable: true });
+    expect(first[0][0].sections).toHaveLength(2);
+
+    window.dispatchEvent(new Event('resize')); // nothing moved: nothing sent
+    vi.advanceTimersByTime(RECTS_DEBOUNCE_MS + 10);
+    expect(parent.postMessage).toHaveBeenCalledTimes(1);
+
+    document.querySelectorAll<HTMLElement>('[data-qk-block-index]')[0].getBoundingClientRect = () => rectOf(0, 900);
+    for (let i = 0; i < 4; i += 1) window.dispatchEvent(new Event('scroll'));
+    vi.advanceTimersByTime(RECTS_DEBOUNCE_MS + 10);
+    expect(parent.postMessage).toHaveBeenCalledTimes(2);
+    expect(parent.postMessage.mock.calls[1][0].sections[0].height).toBe(900);
+  });
+
+  it('tells no one without a listed origin', () => {
+    resetEditorOrigins();
+    startSectionRects();
+    expect(parent.postMessage).not.toHaveBeenCalled();
+  });
+});
+
+describe('element hover, select and plain-text editing', () => {
+  let undo: () => void;
+  beforeEach(() => {
+    undo = installElementLayer();
+  });
+  afterEach(() => undo());
+
+  const click = (el: Element): void => {
+    el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+  };
+  const posted = (type: string) => parent.postMessage.mock.calls.filter(([m]) => m.type === type);
+
+  it('targetOf: a marked element knows its section; a record-drawn section is not editable', () => {
+    expect(targetOf(document.getElementById('h'))).toMatchObject({ index: 0, path: 'images.0.title', kind: 'heading', editable: true });
+    expect(targetOf(document.querySelector('main'))).toBeNull();
+    document.body.innerHTML = DYNAMIC;
+    expect(targetOf(document.getElementById('dh'))).toMatchObject({ index: null, kind: 'heading', editable: false });
+  });
+
+  it('hover shows a type label ("Heading") and an outline, and takes both away', () => {
+    document.getElementById('h')!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    expect(document.querySelector('[data-qk-element-label]')?.textContent).toBe('Heading');
+    expect(document.getElementById('h')!.style.outline).toContain('rgba');
+    document.getElementById('i')!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    expect(document.querySelector('[data-qk-element-label]')?.textContent).toBe('Image');
+    document.body.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    expect(document.querySelector('[data-qk-element-label]')).toBeNull();
+  });
+
+  it('click posts element:click, then the text is editable; Enter commits field:edit with plain text', () => {
+    const h = document.getElementById('h')!;
+    click(h);
+    expect(posted('element:click')[0][0]).toMatchObject({ index: 0, path: 'images.0.title', kind: 'heading', editable: true });
+    expect(h.getAttribute('contenteditable')).toMatch(/true|plaintext-only/);
+    h.textContent = '  New <b>headline</b>\n here ';
+    h.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    expect(h.hasAttribute('contenteditable')).toBe(false);
+    expect(posted('field:edit')).toHaveLength(1);
+    expect(posted('field:edit')[0][0]).toMatchObject({ source: 'queek-storefront', type: 'field:edit', index: 0, path: 'images.0.title', value: 'New <b>headline</b> here' });
+    expect(posted('field:edit')[0][1]).toBe(DASHBOARD);
+    expect(h.textContent).toBe('New <b>headline</b> here');
+  });
+
+  it('Esc restores the words and posts no edit; an unchanged blur posts none either', () => {
+    const h = document.getElementById('h')!;
+    click(h);
+    h.textContent = 'Changed';
+    h.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(h.textContent).toBe('A store worth a look');
+    expect(posted('field:edit')).toHaveLength(0);
+    click(h);
+    h.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    expect(posted('field:edit')).toHaveLength(0);
+  });
+
+  it('blur commits a change', () => {
+    const p = document.getElementById('p')!;
+    click(p);
+    p.textContent = 'Fresh words';
+    p.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    expect(posted('field:edit')[0][0]).toMatchObject({ index: 1, path: 'markdown', value: 'Fresh words' });
+  });
+
+  it('an image is selected, never made editable; a record-drawn section posts editable:false and edits nothing', () => {
+    click(document.getElementById('i')!);
+    expect(posted('element:click')[0][0]).toMatchObject({ kind: 'image', editable: true });
+    expect(document.getElementById('i')!.hasAttribute('contenteditable')).toBe(false);
+    parent.postMessage.mockClear();
+    document.body.innerHTML = DYNAMIC;
+    const dh = document.getElementById('dh')!;
+    click(dh);
+    expect(posted('element:click')[0][0]).toMatchObject({ index: null, kind: 'heading', editable: false });
+    expect(dh.hasAttribute('contenteditable')).toBe(false);
+  });
+});
+
+describe('ready carries the HTTP status', () => {
+  it('status from navigation timing (an error page is told apart), null where unknown', async () => {
+    vi.useRealTimers();
+    vi.resetModules();
+    window.history.replaceState({}, '', '/?edit=1');
+    vi.spyOn(performance, 'getEntriesByType').mockReturnValue([{ responseStatus: 404 }] as never);
+    const { ActiveBridge } = await import('../edit-mode-active');
+    const root = createRoot(document.createElement('div'));
+    await act(async () => root.render(<ActiveBridge editorOrigins={[DASHBOARD]} />));
+    const ready = parent.postMessage.mock.calls.find(([m]) => m.type === 'ready');
+    expect(ready?.[0]).toMatchObject({ type: 'ready', status: 404, protocol: 1 });
+    await act(async () => root.unmount());
+    vi.restoreAllMocks();
+  });
+});
