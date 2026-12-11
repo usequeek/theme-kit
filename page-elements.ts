@@ -1,7 +1,7 @@
 /**
  * Elements inside a section, on the page itself (store canvas S8): the hover label, the click that selects one, and plain-text editing
- * in place. A theme marks what the merchant may touch with `data-qk-field="<path in the section's data>"` and
- * `data-qk-kind="heading|text|image|button|link"` (our own themes print them statically: a few bytes, inert for a shopper); nothing is ever
+ * in place. A theme marks what the merchant may touch with `data-queek-field="<path in the section's data>"` and
+ * `data-queek-kind="heading|text|image|button|link"` (our own themes print them statically: a few bytes, inert for a shopper); nothing is ever
  * guessed from the words on the page. Only on `?edit=1&elements=1` (the store canvas's live frame): the classic editor is unchanged.
  *
  * Sections a theme draws from the store's records (product, collection, cart, search, 404, blog index, policies) have no `data-qk-block-index`:
@@ -10,7 +10,7 @@
 import { editorTargets } from './editor-origins';
 
 const MESSAGE_SOURCE = 'queek-storefront';
-const FIELD = '[data-qk-field]';
+const FIELD = '[data-queek-field]';
 const SECTION = '[data-qk-block-index]';
 const KIND_LABELS: Record<string, string> = { heading: 'Heading', text: 'Text', image: 'Image', button: 'Button', link: 'Link' };
 /** A plain-text value over this is cut, never posted whole. */
@@ -48,11 +48,11 @@ interface Target {
 export function targetOf(node: EventTarget | null): Target | null {
   const el = (node as Element | null)?.closest?.<HTMLElement>(FIELD) ?? null;
   if (!el) return null;
-  const path = el.getAttribute('data-qk-field') ?? '';
+  const path = el.getAttribute('data-queek-field') ?? '';
   if (!path) return null;
   const section = el.closest<HTMLElement>(SECTION);
   const index = section ? Number(section.getAttribute('data-qk-block-index')) : null;
-  return { el, index, path, kind: el.getAttribute('data-qk-kind'), editable: index !== null && Number.isInteger(index) };
+  return { el, index, path, kind: el.getAttribute('data-queek-kind'), editable: index !== null && Number.isInteger(index) };
 }
 
 let label: HTMLElement | null = null;

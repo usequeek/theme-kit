@@ -22,11 +22,11 @@ function frameInside(): void {
 const PAGE = `
 <header data-qk-region="header">Menu</header>
 <main>
-  <div data-qk-block-index="0" data-qk-block-type="gallery" data-qk-block-variant="banner"><h2 id="h" data-qk-field="images.0.title" data-qk-kind="heading">A store worth a look</h2><img id="i" data-qk-field="images.0.url" data-qk-kind="image" alt=""><a id="b" href="/shop" data-qk-field="images.0.cta_label" data-qk-kind="button">Shop</a></div>
-  <div data-qk-block-index="1" data-qk-block-type="content"><p id="p" data-qk-field="markdown" data-qk-kind="text">Words</p></div>
+  <div data-qk-block-index="0" data-qk-block-type="gallery" data-qk-block-variant="banner"><h2 id="h" data-queek-field="images.0.title" data-queek-kind="heading">A store worth a look</h2><img id="i" data-queek-field="images.0.url" data-queek-kind="image" alt=""><a id="b" href="/shop" data-queek-field="images.0.cta_label" data-queek-kind="button">Shop</a></div>
+  <div data-qk-block-index="1" data-qk-block-type="content"><p id="p" data-queek-field="markdown" data-queek-kind="text">Words</p></div>
 </main>`;
 
-const DYNAMIC = `<main><section class="qk-section" data-qk-section="products--grid"><h1 id="dh" data-qk-field="title" data-qk-kind="heading">Rice</h1></section></main>`;
+const DYNAMIC = `<main><section class="qk-section" data-qk-section="products--grid"><h1 id="dh" data-queek-field="title" data-queek-kind="heading">Rice</h1></section></main>`;
 
 function rectOf(top: number, height: number): DOMRect {
   return { top, left: 0, width: 1000, height, right: 1000, bottom: top + height, x: 0, y: top, toJSON: () => ({}) } as DOMRect;

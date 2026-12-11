@@ -30,7 +30,7 @@ export function CoreFaqBlock({ heading, items }: FaqBlockData): JSX.Element | nu
 
   return (
     <section className="core-block core-block-faq">
-      {heading ? <h2 className="core-block-faq__heading">{heading}</h2> : null}
+      {heading ? <h2 className="core-block-faq__heading" data-queek-field="heading" data-queek-kind="heading">{heading}</h2> : null}
       <div className="core-block-faq__list">
         {safeItems.map((item, index) => (
           <details key={index} className="core-block-faq__item">
