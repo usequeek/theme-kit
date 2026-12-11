@@ -13,7 +13,7 @@ vi.mock('../capture-adapter', () => ({
 import { applyCanvasMode, isCanvasUrl } from '../canvas-mode';
 import { consentBannerWanted, consentPending } from '../apps/consent-offers';
 import { editorTargets, isEditorOrigin, notePeerOrigin, resetEditorOrigins, setEditorOrigins } from '../editor-origins';
-import { handlePageMessage, resetPageSize, SIZE_DEBOUNCE_MS, startPageSize } from '../page-bridge';
+import { forwardKey, handlePageMessage, resetPageSize, SIZE_DEBOUNCE_MS, startPageSize } from '../page-bridge';
 import { useCanvasMode } from '../edit-mode';
 import { installStorageFallback, storageFallbackScript } from '../utils/storage-fallback';
 
@@ -191,6 +191,52 @@ describe('page:size', () => {
     const spy = vi.spyOn(window, 'postMessage');
     startPageSize();
     expect(spy).not.toHaveBeenCalled();
+  });
+});
+
+describe('keys inside the frame reach the dashboard', () => {
+  afterEach(() => {
+    Object.defineProperty(window, 'parent', { configurable: true, value: window });
+  });
+
+  const key = (init: KeyboardEventInit & { key: string }, target: Element = document.body): KeyboardEvent => {
+    const e = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init });
+    Object.defineProperty(e, 'target', { value: target });
+    return e;
+  };
+
+  it('Ctrl/Cmd+K, Escape and the up/down arrows go to the listed parent only, and the frame ignores them', () => {
+    const parent = fakeParent();
+    Object.defineProperty(window, 'parent', { configurable: true, value: parent });
+    setEditorOrigins([DASHBOARD]);
+    const k = key({ key: 'k', ctrlKey: true });
+    expect(forwardKey(k)).toBe(true);
+    expect(k.defaultPrevented).toBe(true);
+    expect(parent.postMessage).toHaveBeenLastCalledWith({ source: 'queek-storefront', type: 'key', key: 'k', meta: false, ctrl: true, shift: false }, DASHBOARD);
+    expect(forwardKey(key({ key: 'K', metaKey: true }))).toBe(true);
+    expect(forwardKey(key({ key: 'Escape' }))).toBe(true);
+    expect(forwardKey(key({ key: 'ArrowDown' }))).toBe(true);
+    expect(forwardKey(key({ key: 'ArrowUp', shiftKey: true }))).toBe(true);
+    expect(parent.postMessage).toHaveBeenCalledTimes(5);
+    for (const call of parent.postMessage.mock.calls) expect(call[1]).toBe(DASHBOARD);
+  });
+
+  it('typing in a field, other keys, an unframed page and an unlisted parent send nothing', () => {
+    const parent = fakeParent();
+    Object.defineProperty(window, 'parent', { configurable: true, value: parent });
+    setEditorOrigins([DASHBOARD]);
+    const input = document.createElement('input');
+    document.body.appendChild(input);
+    expect(forwardKey(key({ key: 'ArrowDown' }, input))).toBe(false);
+    expect(forwardKey(key({ key: 'k', ctrlKey: true }, input))).toBe(false);
+    expect(forwardKey(key({ key: 'a' }))).toBe(false);
+    expect(forwardKey(key({ key: 'ArrowDown', altKey: true }))).toBe(false);
+    resetEditorOrigins();
+    expect(forwardKey(key({ key: 'Escape' }))).toBe(false);
+    expect(parent.postMessage).not.toHaveBeenCalled();
+    Object.defineProperty(window, 'parent', { configurable: true, value: window });
+    setEditorOrigins([DASHBOARD]);
+    expect(forwardKey(key({ key: 'Escape' }))).toBe(false);
   });
 });
 

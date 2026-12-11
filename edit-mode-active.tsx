@@ -8,7 +8,7 @@ import { useRouter } from 'next/navigation';
 import { rasterise } from './capture-adapter';
 import { applyCanvasMode, isCanvasUrl } from './canvas-mode';
 import { setEditorOrigins } from './editor-origins';
-import { handlePageMessage, startPageSize } from './page-bridge';
+import { forwardKey, handlePageMessage, startPageSize } from './page-bridge';
 import { waitForSectionSettled } from './page-capture';
 
 export { CAPTURE_PENDING_CAP_MS, waitForSectionSettled } from './page-capture';
@@ -323,6 +323,7 @@ export function ActiveBridge({ editorOrigins }: { editorOrigins?: readonly strin
     const onSubmit = (e: Event) => e.preventDefault();
     document.addEventListener('click', onClick, true);
     document.addEventListener('submit', onSubmit, true);
+    document.addEventListener('keydown', forwardKey);
 
     const onMessage = (e: MessageEvent) => {
       const data = e.data;
@@ -340,6 +341,7 @@ export function ActiveBridge({ editorOrigins }: { editorOrigins?: readonly strin
       undoCanvas?.();
       document.removeEventListener('click', onClick, true);
       document.removeEventListener('submit', onSubmit, true);
+      document.removeEventListener('keydown', forwardKey);
       window.removeEventListener('message', onMessage);
     };
   }, [router, origins]);

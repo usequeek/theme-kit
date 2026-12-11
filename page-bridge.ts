@@ -104,3 +104,25 @@ export function startPageSize(): void {
 export function resetPageSize(): void {
   flushSize = null;
 }
+
+const TYPING = 'input, textarea, select, [contenteditable=""], [contenteditable="true"]';
+const FORWARDED_KEYS = new Set(['Escape', 'ArrowUp', 'ArrowDown']);
+
+/**
+ * Keyboard focus inside this frame leaves the dashboard's shortcuts (Ctrl/⌘K, Esc, the section arrows) deaf, because a framed document
+ * swallows its keys. They are handed up as `{type:'key', key, meta, ctrl, shift}` to the listed editor page, never to `'*'`, and never
+ * while the shopper-side field being typed in is an input. Returns true when the key was passed on (the frame then ignores it).
+ */
+export function forwardKey(event: KeyboardEvent): boolean {
+  if (typeof window === 'undefined' || window.parent === window) return false;
+  const target = event.target as Element | null;
+  if (target?.closest?.(TYPING)) return false;
+  const mod = event.metaKey || event.ctrlKey;
+  const wanted = (mod && event.key.toLowerCase() === 'k') || (!mod && !event.altKey && FORWARDED_KEYS.has(event.key));
+  if (!wanted) return false;
+  const targets = editorTargets();
+  if (targets.length === 0) return false;
+  for (const origin of targets) post(window.parent, origin, { type: 'key', key: event.key, meta: event.metaKey, ctrl: event.ctrlKey, shift: event.shiftKey });
+  event.preventDefault();
+  return true;
+}

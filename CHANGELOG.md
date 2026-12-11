@@ -22,6 +22,7 @@ policy. Versions before this file started are in the git tags.
   embeds closed; the kit's cookie banner does (`consentBannerWanted(offers, decision, marketing)`: `consentPending` except on the
   canvas; the footer's preferences link keeps reading `consentPending`).
 - `data-qk-block-variant` on the editable section wrapper (the outline reads it).
+- **Keys from inside the frame.** Keyboard focus in an editor frame swallowed the dashboard's shortcuts, so the bridge now posts `{type:'key', key, meta, ctrl, shift}` to the listed editor origin (never `'*'`) for Ctrl/Cmd+K, Escape, ArrowUp and ArrowDown, unless the target is an input, textarea, select or editable element, and the frame ignores the key it passed on.
 
 ### Changed
 
