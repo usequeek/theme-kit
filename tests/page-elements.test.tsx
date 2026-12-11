@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -7,7 +9,7 @@ const nav = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: nav.refresh }) }));
 
 import { resetEditorOrigins, setEditorOrigins } from '../editor-origins';
-import { collectSectionRects, contentHeight, resetPageSize, resetSectionRects, RECTS_DEBOUNCE_MS, SIZE_DEBOUNCE_MS, startPageSize, startSectionRects } from '../page-bridge';
+import { collectSectionRects, contentHeight, resetPageSize, resetSectionRects, RECTS_DEBOUNCE_MS, SIZE_DEBOUNCE_MS, startPageSize, startSectionRects, startWheelForward } from '../page-bridge';
 import { ELEMENT_RECT_DEBOUNCE_MS, clearSelectedElement, installElementLayer, isElementsUrl, kindLabel, sanitiseFieldValue, targetOf } from '../page-elements';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -319,6 +321,64 @@ describe('page:size in the live frame: the whole page, never a scroll box', () =
     expect(document.querySelector('style[data-qk-element-style]')?.textContent).toContain('html, body { overflow: hidden !important; }');
     undo();
     expect(document.querySelector('style[data-qk-element-style]')).toBeNull();
+  });
+});
+
+describe('wheel over the live frame is handed up to the dashboard', () => {
+  const wheel = (init: WheelEventInit): WheelEvent => {
+    const event = new WheelEvent('wheel', { bubbles: true, cancelable: true, ...init });
+    document.body.dispatchEvent(event);
+    return event;
+  };
+  const sent = () => parent.postMessage.mock.calls.filter(([m]) => m.type === 'wheel');
+  let undo: () => void;
+  beforeEach(() => {
+    undo = startWheelForward();
+  });
+  afterEach(() => undo());
+
+  it('sums the deltas of one animation frame into one message to the editor origin, and the frame does not scroll', async () => {
+    const first = wheel({ deltaX: 2, deltaY: 30, clientX: 10, clientY: 20 });
+    wheel({ deltaX: 3, deltaY: 40, clientX: 12, clientY: 25 });
+    wheel({ deltaX: 0, deltaY: -10, clientX: 14, clientY: 26 });
+    expect(first.defaultPrevented).toBe(true);
+    expect(sent()).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(40);
+    expect(sent()).toHaveLength(1);
+    expect(sent()[0][0]).toMatchObject({ source: 'queek-storefront', type: 'wheel', deltaX: 5, deltaY: 60, deltaMode: 0, ctrlKey: false, metaKey: false, clientX: 14, clientY: 26 });
+    expect(sent()[0][1]).toBe(DASHBOARD);
+    wheel({ deltaY: 5 });
+    await vi.advanceTimersByTimeAsync(40);
+    expect(sent()).toHaveLength(2);
+  });
+
+  it('a trackpad pinch (ctrlKey) is its own gesture and is forwarded with the flag', async () => {
+    wheel({ deltaY: 12 });
+    wheel({ deltaY: -4, ctrlKey: true, clientX: 300, clientY: 200 });
+    await vi.advanceTimersByTimeAsync(40);
+    expect(sent().map(([m]) => [m.deltaY, m.ctrlKey])).toEqual([[12, false], [-4, true]]);
+  });
+
+  it('with no listed editor origin nothing is sent and the wheel is left alone', async () => {
+    resetEditorOrigins();
+    const event = wheel({ deltaY: 30 });
+    await vi.advanceTimersByTimeAsync(40);
+    expect(sent()).toHaveLength(0);
+    expect(event.defaultPrevented).toBe(false);
+  });
+
+  it('is installed only on the element layer\'s URL, never in a classic editor frame or a canvas tile', () => {
+    const source = readFileSync(join(__dirname, '..', 'edit-mode-active.tsx'), 'utf8');
+    expect(source).toMatch(/isElementsUrl\(\) \? startWheelForward\(\)/);
+  });
+
+  it('the undo takes the listener away', async () => {
+    undo();
+    const event = wheel({ deltaY: 30 });
+    await vi.advanceTimersByTimeAsync(40);
+    expect(sent()).toHaveLength(0);
+    expect(event.defaultPrevented).toBe(false);
+    undo = startWheelForward();
   });
 });
 

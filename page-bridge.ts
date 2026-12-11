@@ -154,6 +154,51 @@ export function forwardKey(event: KeyboardEvent): boolean {
   return true;
 }
 
+/**
+ * The live frame is as tall as its page and its own document never scrolls (`overflow: hidden`), so the wheel over it would do nothing:
+ * it is handed up instead, `{type:'wheel', deltaX, deltaY, deltaMode, ctrlKey, metaKey, clientX, clientY}` (clientX/Y in the frame's CSS px),
+ * to the listed editor origin only, and the dashboard pans its camera. Deltas arriving within one animation frame are summed into one
+ * message (nothing lost, nothing flooding); a trackpad pinch (a wheel with `ctrlKey`) goes the same way. Returns the undo.
+ */
+export function startWheelForward(): () => void {
+  if (typeof window === 'undefined' || window.parent === window) return () => undefined;
+  let pending: { deltaX: number; deltaY: number; deltaMode: number; ctrlKey: boolean; metaKey: boolean; clientX: number; clientY: number } | null = null;
+  let frame = 0;
+  const flush = (): void => {
+    frame = 0;
+    const message = pending;
+    pending = null;
+    if (!message) return;
+    for (const origin of editorTargets()) post(window.parent, origin, { type: 'wheel', ...message });
+  };
+  const onWheel = (event: WheelEvent): void => {
+    if (editorTargets().length === 0) return;
+    event.preventDefault();
+    // A different unit or a pinch against a scroll is a different gesture: the pending sum goes first.
+    if (pending && (pending.deltaMode !== event.deltaMode || pending.ctrlKey !== event.ctrlKey)) {
+      cancelAnimationFrame(frame);
+      flush();
+    }
+    pending = {
+      deltaX: (pending?.deltaX ?? 0) + event.deltaX,
+      deltaY: (pending?.deltaY ?? 0) + event.deltaY,
+      deltaMode: event.deltaMode,
+      ctrlKey: event.ctrlKey,
+      metaKey: event.metaKey,
+      clientX: event.clientX,
+      clientY: event.clientY,
+    };
+    if (!frame) frame = requestAnimationFrame(flush);
+  };
+  document.addEventListener('wheel', onWheel, { passive: false, capture: true });
+  return () => {
+    document.removeEventListener('wheel', onWheel, { capture: true });
+    if (frame) cancelAnimationFrame(frame);
+    pending = null;
+    frame = 0;
+  };
+}
+
 export interface SectionRect {
   /** The section's index in the page's blocks; null for a section the theme draws from the store's records (product, cart, ...). */
   index: number | null;

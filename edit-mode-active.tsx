@@ -8,7 +8,7 @@ import { useRouter } from 'next/navigation';
 import { rasterise } from './capture-adapter';
 import { applyCanvasMode, isCanvasUrl } from './canvas-mode';
 import { setEditorOrigins } from './editor-origins';
-import { forwardKey, handlePageMessage, startPageSize, startSectionRects } from './page-bridge';
+import { forwardKey, handlePageMessage, startPageSize, startSectionRects, startWheelForward } from './page-bridge';
 import { clearSelectedElement, installElementLayer, isElementsUrl } from './page-elements';
 import { applySectionPreview, applySettingPreview, clearSectionPreview } from './page-preview';
 import { isEditorOrigin } from './editor-origins';
@@ -327,6 +327,7 @@ export function ActiveBridge({ editorOrigins }: { editorOrigins?: readonly strin
     startPageSize({ content: isElementsUrl() });
     startSectionRects();
     const undoElements = isElementsUrl() ? installElementLayer() : undefined;
+    const undoWheel = isElementsUrl() ? startWheelForward() : undefined;
     const undoCanvas = isCanvasUrl() ? applyCanvasMode() : undefined;
 
     // Suppress in-iframe navigation while editing — clicks on links and
@@ -364,6 +365,7 @@ export function ActiveBridge({ editorOrigins }: { editorOrigins?: readonly strin
     return () => {
       undoCanvas?.();
       undoElements?.();
+      undoWheel?.();
       document.removeEventListener('click', onClick, true);
       document.removeEventListener('submit', onSubmit, true);
       document.removeEventListener('keydown', forwardKey);
