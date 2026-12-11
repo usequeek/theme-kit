@@ -15,7 +15,6 @@ import { consentBannerWanted, consentPending } from '../apps/consent-offers';
 import { editorTargets, isEditorOrigin, notePeerOrigin, resetEditorOrigins, setEditorOrigins } from '../editor-origins';
 import { forwardKey, handlePageMessage, resetPageSize, SIZE_DEBOUNCE_MS, startPageSize } from '../page-bridge';
 import { useCanvasMode } from '../edit-mode';
-import { installStorageFallback, storageFallbackScript } from '../utils/storage-fallback';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -381,52 +380,6 @@ describe('ActiveBridge: ready, size, canvas, and the origin list', () => {
 describe('a frame whose parent has an opaque origin', () => {
   // Inside a sandboxed parent (no allow-same-origin) the store frame has an opaque origin too: reading `localStorage`,
   // `sessionStorage` or `document.cookie` throws a SecurityError, which took the whole page down before first paint.
-  function opaqueWindow(): { win: Window; doc: Document } {
-    const denied = (): never => {
-      throw new DOMException('The operation is insecure.', 'SecurityError');
-    };
-    const win = {} as Window;
-    const doc = {} as Document;
-    Object.defineProperty(win, 'localStorage', { configurable: true, get: denied });
-    Object.defineProperty(win, 'sessionStorage', { configurable: true, get: denied });
-    Object.defineProperty(doc, 'cookie', { configurable: true, get: denied, set: denied });
-    return { win, doc };
-  }
-
-  it('the fallback makes storage and cookies work in memory where reading them throws', () => {
-    const { win, doc } = opaqueWindow();
-    expect(() => win.localStorage).toThrow();
-    installStorageFallback(win, doc);
-    win.localStorage.setItem('cart', 'a');
-    win.sessionStorage.setItem('views', '1');
-    expect(win.localStorage.getItem('cart')).toBe('a');
-    expect(win.localStorage.getItem('missing')).toBeNull();
-    expect(win.sessionStorage.length).toBe(1);
-    win.localStorage.removeItem('cart');
-    expect(win.localStorage.getItem('cart')).toBeNull();
-    doc.cookie = 'queek_market=NG; path=/; max-age=3600';
-    doc.cookie = 'other=1';
-    expect(doc.cookie).toBe('queek_market=NG; other=1');
-    doc.cookie = 'other=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/';
-    expect(doc.cookie).toBe('queek_market=NG');
-  });
-
-  it('leaves a page whose storage works alone', () => {
-    const before = window.localStorage;
-    const jarBefore = Object.getOwnPropertyDescriptor(document, 'cookie');
-    installStorageFallback(window, document);
-    expect(window.localStorage).toBe(before);
-    expect(Object.getOwnPropertyDescriptor(document, 'cookie')).toBe(jarBefore);
-  });
-
-  it('the script text runs on its own and does the same', () => {
-    const { win, doc } = opaqueWindow();
-    new Function('window', 'document', storageFallbackScript())(win, doc);
-    win.localStorage.setItem('k', 'v');
-    expect(win.localStorage.getItem('k')).toBe('v');
-    expect(storageFallbackScript().startsWith('(function')).toBe(true);
-  });
-
   it('the bridge does not need storage, and an opaque origin gets no answer to a page:* message', async () => {
     const denied = (): never => {
       throw new DOMException('The operation is insecure.', 'SecurityError');

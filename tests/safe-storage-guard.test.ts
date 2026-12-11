@@ -9,10 +9,6 @@ import { describe, expect, it } from 'vitest';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DOOR = 'utils/safe-storage.ts';
-// The one other file that names them: the page-level stand-in the host writes into an editor frame under a sandboxed parent (opaque origin),
-// BEFORE any script. It protects code that is not the kit's (the storefront's own, a theme's, an app's) and document.cookie; it probes each
-// property and replaces only one that throws, for that page. Not a second door for kit code: the kit still goes through DOOR.
-const PAGE_LEVEL_STAND_IN = 'utils/storage-fallback.ts';
 const SKIP = new Set(['node_modules', 'tests', 'scripts', '.git']);
 
 function sources(dir = ''): string[] {
@@ -36,7 +32,7 @@ describe('safe-storage guard', () => {
 
   it('no kit source but the safe-storage door touches localStorage or sessionStorage', () => {
     const offenders = files
-      .filter((path) => path !== DOOR && path !== PAGE_LEVEL_STAND_IN)
+      .filter((path) => path !== DOOR)
       .flatMap((path) =>
         withoutComments(readFileSync(join(ROOT, path), 'utf8'))
           .split('\n')
