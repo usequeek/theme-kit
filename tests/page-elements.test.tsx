@@ -122,7 +122,7 @@ describe('element hover, select and plain-text editing', () => {
   const click = (el: Element, detail = 1): void => {
     el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail }));
   };
-  /** The first click selects; the second, on the selected element, starts editing (Shopify's order). */
+  /** The first click selects; the second, on the selected element, starts editing (the usual order). */
   const edit = (el: Element): void => {
     click(el);
     click(el);

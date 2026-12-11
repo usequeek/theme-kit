@@ -70,7 +70,7 @@ export function rectOf(el: Element): ElementRect {
   return { top: Math.round(box.top + window.scrollY), left: Math.round(box.left + window.scrollX), width: Math.round(box.width), height: Math.round(box.height) };
 }
 
-/** The frame's one element blue (outline and tag): Shopify's cornflower, 1.5 px, square corners. */
+/** The frame's one element blue (outline and tag): a cornflower blue, 1.5 px, square corners. */
 export const ELEMENT_BLUE = '#3b82f6';
 const OUTLINE = `1.5px solid ${ELEMENT_BLUE}`;
 const TEXT_ICON = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></svg>';
