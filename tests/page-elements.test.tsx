@@ -117,8 +117,13 @@ describe('element hover, select and plain-text editing', () => {
   });
   afterEach(() => undo());
 
-  const click = (el: Element): void => {
-    el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+  const click = (el: Element, detail = 1): void => {
+    el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail }));
+  };
+  /** The first click selects; the second, on the selected element, starts editing (Shopify's order). */
+  const edit = (el: Element): void => {
+    click(el);
+    click(el);
   };
   const posted = (type: string) => parent.postMessage.mock.calls.filter(([m]) => m.type === type);
 
@@ -132,7 +137,7 @@ describe('element hover, select and plain-text editing', () => {
   it('hover shows a type label ("Heading") and an outline, and takes both away', () => {
     document.getElementById('h')!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
     expect(document.querySelector('[data-qk-element-label]')?.textContent).toBe('Heading');
-    expect(document.getElementById('h')!.style.outline).toContain('rgba');
+    expect(document.getElementById('h')!.style.outline).toBe('1.5px solid #3b82f6');
     document.getElementById('i')!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
     expect(document.querySelector('[data-qk-element-label]')?.textContent).toBe('Image');
     document.body.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
@@ -143,6 +148,13 @@ describe('element hover, select and plain-text editing', () => {
     const h = document.getElementById('h')!;
     click(h);
     expect(posted('element:click')[0][0]).toMatchObject({ index: 0, path: 'images.0.title', kind: 'heading', editable: true });
+    // The first click only selects: no contenteditable, no text selected, a 1.5 px blue outline and the type tag.
+    expect(h.hasAttribute('contenteditable')).toBe(false);
+    expect(window.getSelection()?.toString() ?? '').toBe('');
+    expect(h.style.outline).toBe('1.5px solid #3b82f6');
+    expect(document.querySelector('[data-qk-selected-tag]')?.textContent).toBe('Heading');
+    click(h);
+    expect(posted('element:click')).toHaveLength(1);
     expect(h.getAttribute('contenteditable')).toMatch(/true|plaintext-only/);
     h.textContent = '  New <b>headline</b>\n here ';
     h.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
@@ -155,22 +167,53 @@ describe('element hover, select and plain-text editing', () => {
 
   it('Esc restores the words and posts no edit; an unchanged blur posts none either', () => {
     const h = document.getElementById('h')!;
-    click(h);
+    edit(h);
     h.textContent = 'Changed';
     h.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     expect(h.textContent).toBe('A store worth a look');
     expect(posted('field:edit')).toHaveLength(0);
-    click(h);
+    edit(h);
     h.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
     expect(posted('field:edit')).toHaveLength(0);
   });
 
   it('blur commits a change', () => {
     const p = document.getElementById('p')!;
-    click(p);
+    edit(p);
     p.textContent = 'Fresh words';
     p.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
     expect(posted('field:edit')[0][0]).toMatchObject({ index: 1, path: 'markdown', value: 'Fresh words' });
+  });
+
+  it('a double-click on the selected element selects the word under the pointer; Esc leaves editing, a second Esc deselects', () => {
+    const h = document.getElementById('h')!;
+    click(h);
+    click(h, 2);
+    expect(h.getAttribute('contenteditable')).toMatch(/true|plaintext-only/);
+    h.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(h.hasAttribute('contenteditable')).toBe(false);
+    expect(h.style.outline).toBe('1.5px solid #3b82f6');
+    expect(posted('element:deselect')).toHaveLength(0);
+    h.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(h.style.outline).toBe('');
+    expect(document.querySelector('[data-qk-selected-tag]')).toBeNull();
+    expect(posted('element:deselect')).toHaveLength(1);
+  });
+
+  it('clicking another element moves the selection; clicking off any element lets it go', () => {
+    const h = document.getElementById('h')!;
+    const p = document.getElementById('p')!;
+    click(h);
+    click(p);
+    expect(h.style.outline).toBe('');
+    expect(p.style.outline).toBe('1.5px solid #3b82f6');
+    expect(h.hasAttribute('contenteditable')).toBe(false);
+    click(document.querySelector('main')!);
+    expect(p.style.outline).toBe('');
+  });
+
+  it('while editing, the highlight is the system one, never the theme\'s accent', () => {
+    expect(document.querySelector('style[data-qk-element-style]')?.textContent).toMatch(/\[contenteditable\][^}]*::selection[^}]*#b4d5fe[^}]*color: inherit/);
   });
 
   it('an image is selected, never made editable; a record-drawn section posts editable:false and edits nothing', () => {

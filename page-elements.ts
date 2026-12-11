@@ -69,8 +69,19 @@ export function rectOf(el: Element): ElementRect {
   return { top: Math.round(box.top + window.scrollY), left: Math.round(box.left + window.scrollX), width: Math.round(box.width), height: Math.round(box.height) };
 }
 
+/** The frame's one element blue (outline and tag): Shopify's cornflower, 1.5 px, square corners. */
+export const ELEMENT_BLUE = '#3b82f6';
+const OUTLINE = `1.5px solid ${ELEMENT_BLUE}`;
+const TEXT_ICON = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></svg>';
+const IMAGE_ICON = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-8 9"/></svg>';
+const TAG_STYLE = `z-index:2147483000;pointer-events:none;display:inline-flex;align-items:center;gap:4px;background:${ELEMENT_BLUE};color:#fff;font:500 12px/1 ui-sans-serif,system-ui,sans-serif;height:20px;padding:0 6px;border-radius:4px`;
+
+function tagHtml(kind: string | null): string {
+  return `${kind === 'image' ? IMAGE_ICON : TEXT_ICON}<span>${kindLabel(kind)}</span>`;
+}
+
 let label: HTMLElement | null = null;
-let selected: { index: number | null; path: string; last: string } | null = null;
+let selected: { index: number | null; path: string; last: string; el: HTMLElement | null; tag: HTMLElement | null; kind: string | null } | null = null;
 let rectTimer: ReturnType<typeof setTimeout> | undefined;
 export const ELEMENT_RECT_DEBOUNCE_MS = 100;
 
@@ -96,16 +107,53 @@ function sendSelectedRect(force = false): void {
 function soonRect(): void {
   if (!selected) return;
   clearTimeout(rectTimer);
-  rectTimer = setTimeout(() => sendSelectedRect(), ELEMENT_RECT_DEBOUNCE_MS);
+  rectTimer = setTimeout(() => {
+    placeSelectedTag();
+    sendSelectedRect();
+  }, ELEMENT_RECT_DEBOUNCE_MS);
 }
 
 /** The dashboard let go of the element (`element:deselect`), or another thing was selected. */
 export function clearSelectedElement(): void {
+  if (selected?.el) selected.el.style.outline = selected.el.dataset.qkSelWas ?? '';
+  selected?.tag?.remove();
   selected = null;
   clearTimeout(rectTimer);
 }
 
-const SECTION_LABEL_CSS = `.qk-editable-block::after, .qk-editable-block[data-qk-selected="1"]::after { display: none !important; }`;
+/** Selects an element on the page: the 1.5 px blue outline and the type tag on its top-left edge (no text is selected, nothing is editable yet). */
+function selectElement(target: Target): void {
+  clearSelectedElement();
+  hideLabel();
+  const el = target.el;
+  el.dataset.qkSelWas = el.style.outline;
+  el.style.outline = OUTLINE;
+  const tag = document.createElement('div');
+  tag.setAttribute('data-qk-selected-tag', '');
+  tag.innerHTML = tagHtml(target.kind);
+  document.body.appendChild(tag);
+  selected = { index: target.index, path: target.path, last: JSON.stringify(rectOf(el)), el, tag, kind: target.kind };
+  placeSelectedTag();
+}
+
+/** The tag sits on the element's top-left edge, in document coordinates (it scrolls with the page). */
+function placeSelectedTag(): void {
+  if (!selected?.tag) return;
+  const el = selectedElement();
+  if (!el) return;
+  // A re-render replaced the node: the new one wears the outline.
+  if (el !== selected.el) {
+    el.dataset.qkSelWas = el.style.outline;
+    el.style.outline = OUTLINE;
+    selected.el = el;
+  }
+  const box = rectOf(el);
+  selected.tag.style.cssText = `position:absolute;left:${Math.max(0, box.left)}px;top:${Math.max(0, box.top - 20)}px;${TAG_STYLE}`;
+}
+
+const SECTION_LABEL_CSS = `.qk-editable-block::after, .qk-editable-block[data-qk-selected="1"]::after { display: none !important; }
+[data-queek-field][contenteditable], [data-queek-field][contenteditable] * { caret-color: auto !important; }
+[data-queek-field][contenteditable]::selection, [data-queek-field][contenteditable] *::selection { background: #b4d5fe !important; color: inherit !important; text-shadow: none !important; }`;
 let outlined: HTMLElement | null = null;
 let editing: { el: HTMLElement; before: string; target: Target } | null = null;
 
@@ -121,12 +169,12 @@ function showLabel(target: Target): void {
   hideLabel();
   outlined = target.el;
   target.el.dataset.qkWas = target.el.style.outline;
-  target.el.style.outline = '2px solid rgba(59, 130, 246, 0.9)';
+  target.el.style.outline = OUTLINE;
   label = document.createElement('div');
   label.setAttribute('data-qk-element-label', '');
-  label.textContent = kindLabel(target.kind);
   const rect = target.el.getBoundingClientRect();
-  label.style.cssText = `position:fixed;z-index:2147483000;pointer-events:none;left:${Math.max(0, rect.left)}px;top:${Math.max(0, rect.top - 20)}px;background:rgba(59,130,246,.95);color:#fff;font:600 11px/1 ui-sans-serif,system-ui,sans-serif;padding:4px 6px;border-radius:4px`;
+  label.innerHTML = tagHtml(target.kind);
+  label.style.cssText = `position:fixed;left:${Math.max(0, rect.left)}px;top:${Math.max(0, rect.top - 20)}px;${TAG_STYLE}`;
   document.body.appendChild(label);
 }
 
@@ -154,7 +202,38 @@ function cancel(): void {
   el.textContent = before;
 }
 
-function startEditing(target: Target): void {
+/** The caret at the pointer (a click inside the element) or, for a double-click, the word under it: what the browser does in any editable text. */
+function placeCaret(el: HTMLElement, at: { x: number; y: number } | null, word: boolean): void {
+  const selection = window.getSelection();
+  if (!selection) return;
+  let range: Range | null = null;
+  if (at) {
+    const doc = document as Document & { caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null; caretRangeFromPoint?: (x: number, y: number) => Range | null };
+    const position = doc.caretPositionFromPoint?.(at.x, at.y);
+    if (position && el.contains(position.offsetNode)) {
+      range = document.createRange();
+      range.setStart(position.offsetNode, position.offset);
+    } else {
+      const found = doc.caretRangeFromPoint?.(at.x, at.y) ?? null;
+      if (found && el.contains(found.startContainer)) range = found;
+    }
+  }
+  if (!range) {
+    range = document.createRange();
+    range.selectNodeContents(el);
+    range.collapse(false);
+  }
+  range.collapse(true);
+  selection.removeAllRanges();
+  selection.addRange(range);
+  const modifiable = selection as Selection & { modify?: (alter: string, direction: string, granularity: string) => void };
+  if (word && modifiable.modify) {
+    modifiable.modify('move', 'backward', 'word');
+    modifiable.modify('extend', 'forward', 'word');
+  }
+}
+
+function startEditing(target: Target, at: { x: number; y: number } | null = null, word = false): void {
   if (editing?.el === target.el) return;
   commit();
   hideLabel();
@@ -164,36 +243,47 @@ function startEditing(target: Target): void {
   el.setAttribute('contenteditable', 'plaintext-only');
   if (el.contentEditable !== 'plaintext-only') el.setAttribute('contenteditable', 'true');
   el.focus();
-  const range = document.createRange();
-  range.selectNodeContents(el);
-  const selection = window.getSelection();
-  selection?.removeAllRanges();
-  selection?.addRange(range);
+  placeCaret(el, at, word);
 }
+
+const EDITABLE_KINDS = new Set(['heading', 'text', 'button', 'link']);
 
 /** Installs the element layer; returns the undo. */
 export function installElementLayer(): () => void {
   const onOver = (e: MouseEvent): void => {
     if (editing) return;
     const target = targetOf(e.target);
-    if (target) showLabel(target);
+    // The selected element already wears its outline and tag.
+    if (target && target.el !== selected?.el) showLabel(target);
     else hideLabel();
   };
+  // The first click SELECTS (outline, type tag, element:click; no text selected, nothing editable); a click on the selected element,
+  // or a double-click, starts editing there: the caret at the pointer, or the word under it.
   const onClick = (e: MouseEvent): void => {
     const target = targetOf(e.target);
-    if (!target) return;
-    if (editing?.el === target.el) return;
-    selected = { index: target.index, path: target.path, last: JSON.stringify(rectOf(target.el)) };
-    send({ type: 'element:click', index: target.index, path: target.path, kind: target.kind, editable: target.editable, rect: rectOf(target.el) });
-    // An image or rich text opens the dashboard's own control (a media picker, paragraphs): the page never follows the link it sits in.
-    if (target.kind === 'image' || target.kind === 'richtext') e.preventDefault();
-    else if (target.editable && (target.kind === 'heading' || target.kind === 'text' || target.kind === 'button' || target.kind === 'link')) {
-      e.preventDefault();
-      startEditing(target);
+    if (!target) {
+      if (!editing) clearSelectedElement();
+      return;
     }
+    if (editing?.el === target.el) return;
+    // Nothing on a marked element follows its link or runs its handler in the editor.
+    e.preventDefault();
+    if (selected?.el === target.el && target.editable && EDITABLE_KINDS.has(target.kind ?? '')) {
+      startEditing(target, { x: e.clientX, y: e.clientY }, e.detail >= 2);
+      return;
+    }
+    selectElement(target);
+    send({ type: 'element:click', index: target.index, path: target.path, kind: target.kind, editable: target.editable, rect: rectOf(target.el) });
   };
   const onKey = (e: KeyboardEvent): void => {
-    if (!editing) return;
+    if (!editing) {
+      // Esc leaves editing first; a second Esc lets go of the element.
+      if (e.key === 'Escape' && selected) {
+        clearSelectedElement();
+        send({ type: 'element:deselect' });
+      }
+      return;
+    }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       e.stopPropagation();
