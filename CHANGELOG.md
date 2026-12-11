@@ -8,6 +8,7 @@ policy. Versions before this file started are in the git tags.
 ### Added
 
 - **Instant setting preview** (`section:preview {index, vars, attrs}`, editor origin only): CSS variables (`--name`) and `data-*` attributes land on the section wrapper at once, before the real render; `{clear:true}` removes them, and they remove themselves when the section's markup is replaced. Names and values are allow-listed (no `data-qk-*`, no `url()`/`expression()`).
+- `section:preview {index, path, value}`: the dashboard sends the setting itself (it cannot know a theme's variable names); the section wrapper gets `data-queek-setting-<path, dots as dashes>="<value>"` and, for colour, size, alignment, radius or spacing-like paths with a CSS-safe value, `--queek-<path>: <value>`. A theme that reads them shows the change at once; the rest waits for the real render. Settings accumulate until `clear` or the real render. `richtext` is a new element kind (the dashboard edits it as paragraphs); an image or rich-text click never follows the link around it.
 - A draft streamed (`blocks:set`) while a section is being typed in (`field:edit`) waits for the caret; the newest one applies when editing ends. Only sections whose signature changed are re-rendered (already the case in `DraftLiquidBlock`).
 - **Store canvas bridge** (the merchant dashboard's board of every page). In an editor frame (`?edit=1`) the bridge now answers
   `page:capture` (a WebP of the page, the part in view, or one section, never above `maxBytes`: quality 0.8 → 0.6 → 0.45, then scaled

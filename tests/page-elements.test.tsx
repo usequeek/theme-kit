@@ -239,6 +239,41 @@ describe('section:preview applies a setting at once', () => {
   });
 });
 
+describe('section:preview {index, path, value} sets what a theme can read', () => {
+  beforeEach(() => {
+    document.body.innerHTML = PAGE;
+  });
+
+  it('a look-like path gets a data attribute and a custom property; an enum gets the attribute only; settings accumulate', async () => {
+    const { applySettingPreview, clearSectionPreview } = await import('../page-preview');
+    const el = document.querySelector<HTMLElement>('[data-qk-block-index="0"]')!;
+    expect(applySettingPreview(0, 'background_color', '#112233')).toBe(2);
+    expect(el.getAttribute('data-queek-setting-background-color')).toBe('#112233');
+    expect(el.style.getPropertyValue('--queek-background-color')).toBe('#112233');
+    expect(applySettingPreview(0, 'layout', 'split')).toBe(1);
+    expect(el.getAttribute('data-queek-setting-layout')).toBe('split');
+    expect(el.style.getPropertyValue('--queek-layout')).toBe('');
+    expect(applySettingPreview(0, 'image.radius', '12px')).toBe(2);
+    expect(el.style.getPropertyValue('--queek-image-radius')).toBe('12px');
+    expect(el.getAttribute('data-queek-setting-background-color')).toBe('#112233');
+    clearSectionPreview(0);
+    expect(el.hasAttribute('data-queek-setting-layout')).toBe(false);
+    expect(el.style.getPropertyValue('--queek-background-color')).toBe('');
+  });
+
+  it('refuses odd paths, values with markup or url(), unknown sections', async () => {
+    const { applySettingPreview } = await import('../page-preview');
+    const el = document.querySelector<HTMLElement>('[data-qk-block-index="0"]')!;
+    expect(applySettingPreview(0, 'Bad Path', 'x')).toBe(0);
+    expect(applySettingPreview(0, 'a.b.c.d.e', 'x')).toBe(0);
+    expect(applySettingPreview(0, 'background', 'url(http://x)')).toBe(0);
+    expect(applySettingPreview(0, 'title', '<b>x</b>')).toBe(0);
+    expect(applySettingPreview(0, 'size', 'a;b')).toBe(0);
+    expect(applySettingPreview(9, 'color', 'red')).toBe(0);
+    expect(el.getAttributeNames().filter((n) => n.startsWith('data-queek-setting'))).toEqual([]);
+  });
+});
+
 describe('a draft streamed while a section is typed in waits for the caret', () => {
   it('holds the newest draft until the editing ends, then applies it', async () => {
     const { useEditPreviewStore } = await import('../stores/edit-preview-store');

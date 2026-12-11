@@ -10,7 +10,7 @@ import { applyCanvasMode, isCanvasUrl } from './canvas-mode';
 import { setEditorOrigins } from './editor-origins';
 import { forwardKey, handlePageMessage, startPageSize, startSectionRects } from './page-bridge';
 import { installElementLayer, isElementsUrl } from './page-elements';
-import { applySectionPreview, clearSectionPreview } from './page-preview';
+import { applySectionPreview, applySettingPreview, clearSectionPreview } from './page-preview';
 import { isEditorOrigin } from './editor-origins';
 import { waitForSectionSettled } from './page-capture';
 
@@ -351,7 +351,10 @@ export function ActiveBridge({ editorOrigins }: { editorOrigins?: readonly strin
       } else if (data.type === 'section:preview' && isEditorOrigin(e.origin) && Number.isInteger(data.index)) {
         // A setting change shown at once; `clear: true` takes it back (the real render also does).
         if (data.clear === true) clearSectionPreview(data.index as number);
-        else applySectionPreview(data.index as number, data.vars as Record<string, unknown>, data.attrs as Record<string, unknown>);
+        else {
+          if (data.path !== undefined) applySettingPreview(data.index as number, data.path, data.value);
+          if (data.vars !== undefined || data.attrs !== undefined) applySectionPreview(data.index as number, data.vars as Record<string, unknown>, data.attrs as Record<string, unknown>);
+        }
       }
     };
     window.addEventListener('message', onMessage);
