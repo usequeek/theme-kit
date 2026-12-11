@@ -305,8 +305,42 @@ describe('canvas=1 mode', () => {
   });
 });
 
+describe('ActiveBridge: ready goes to the editor, not to everyone', () => {
+  it('the mobile WebView (host=native) keeps "*"; a frame with no origin list says nothing yet', async () => {
+    vi.resetModules();
+    setUrl('?edit=1&host=native');
+    const parent = fakeParent();
+    Object.defineProperty(window, 'parent', { configurable: true, value: parent });
+    try {
+      const { ActiveBridge } = await import('../edit-mode-active');
+      const root = createRoot(document.createElement('div'));
+      await act(async () => root.render(<ActiveBridge />));
+      const ready = parent.postMessage.mock.calls.filter(([payload]) => payload.type === 'ready');
+      expect(ready).toHaveLength(1);
+      expect(ready[0][1]).toBe('*');
+      await act(async () => root.unmount());
+    } finally {
+      Object.defineProperty(window, 'parent', { configurable: true, value: window });
+    }
+    vi.resetModules();
+    setUrl('?edit=1');
+    const quiet = fakeParent();
+    Object.defineProperty(window, 'parent', { configurable: true, value: quiet });
+    try {
+      resetEditorOrigins();
+      const { ActiveBridge } = await import('../edit-mode-active');
+      const root = createRoot(document.createElement('div'));
+      await act(async () => root.render(<ActiveBridge />));
+      expect(quiet.postMessage.mock.calls.filter(([payload]) => payload.type === 'ready')).toHaveLength(0);
+      await act(async () => root.unmount());
+    } finally {
+      Object.defineProperty(window, 'parent', { configurable: true, value: window });
+    }
+  });
+});
+
 describe('ActiveBridge: ready, size, canvas, and the origin list', () => {
-  it('announces ready{canvas, protocol:1} once (to the old "*" target), starts the page size, answers a listed origin only', async () => {
+  it('announces ready{canvas, protocol:1} once, to the editor origin and never '*', starts the page size, answers a listed origin only', async () => {
     vi.resetModules();
     setUrl('?edit=1&canvas=1');
     const parent = fakeParent();
@@ -321,7 +355,7 @@ describe('ActiveBridge: ready, size, canvas, and the origin list', () => {
       const calls = parent.postMessage.mock.calls;
       const ready = calls.filter(([payload]) => payload.type === 'ready');
       expect(ready).toHaveLength(1);
-      expect(ready[0]).toEqual([{ source: 'queek-storefront', type: 'ready', canvas: true, protocol: 1, status: null }, '*']);
+      expect(ready[0]).toEqual([{ source: 'queek-storefront', type: 'ready', canvas: true, protocol: 1, status: null }, DASHBOARD]);
       expect(calls.filter(([payload]) => payload.type === 'page:size')).toHaveLength(1);
       expect(calls.find(([payload]) => payload.type === 'page:size')?.[1]).toBe(DASHBOARD);
       expect(document.documentElement.getAttribute('data-qk-canvas')).toBe('1');

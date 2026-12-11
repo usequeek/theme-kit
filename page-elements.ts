@@ -7,6 +7,7 @@
  * Sections a theme draws from the store's records (product, collection, cart, search, 404, blog index, policies) have no `data-qk-block-index`:
  * their elements can be selected (for Queek AI's context) but never edited (`editable: false`).
  */
+import { MAX_WAIT_MS, debounceMax } from './debounce';
 import { editorTargets } from './editor-origins';
 import { useEditPreviewStore } from './stores/edit-preview-store';
 
@@ -82,7 +83,6 @@ function tagHtml(kind: string | null): string {
 
 let label: HTMLElement | null = null;
 let selected: { index: number | null; path: string; last: string; el: HTMLElement | null; tag: HTMLElement | null; kind: string | null } | null = null;
-let rectTimer: ReturnType<typeof setTimeout> | undefined;
 export const ELEMENT_RECT_DEBOUNCE_MS = 100;
 
 /** The marked element for the selection, found again after a re-render replaced the node. */
@@ -104,13 +104,14 @@ function sendSelectedRect(force = false): void {
   send({ type: 'element:rect', index: selected.index, path: selected.path, rect });
 }
 
+const rectDebounce = debounceMax(() => {
+  placeSelectedTag();
+  sendSelectedRect();
+}, ELEMENT_RECT_DEBOUNCE_MS, MAX_WAIT_MS);
+
 function soonRect(): void {
   if (!selected) return;
-  clearTimeout(rectTimer);
-  rectTimer = setTimeout(() => {
-    placeSelectedTag();
-    sendSelectedRect();
-  }, ELEMENT_RECT_DEBOUNCE_MS);
+  rectDebounce.call();
 }
 
 /** The dashboard let go of the element (`element:deselect`), or another thing was selected. */
@@ -118,7 +119,7 @@ export function clearSelectedElement(): void {
   if (selected?.el) selected.el.style.outline = selected.el.dataset.qkSelWas ?? '';
   selected?.tag?.remove();
   selected = null;
-  clearTimeout(rectTimer);
+  rectDebounce.cancel();
 }
 
 /** Selects an element on the page: the 1.5 px blue outline and the type tag on its top-left edge (no text is selected, nothing is editable yet). */
@@ -157,7 +158,7 @@ const SECTION_LABEL_CSS = `html, body { overflow: hidden !important; }
 [data-queek-field][contenteditable], [data-queek-field][contenteditable] * { caret-color: auto !important; }
 [data-queek-field][contenteditable]::selection, [data-queek-field][contenteditable] *::selection { background: #b4d5fe !important; color: inherit !important; text-shadow: none !important; }`;
 let outlined: HTMLElement | null = null;
-let editing: { el: HTMLElement; before: string; target: Target } | null = null;
+let editing: { el: HTMLElement; before: string; nodes: Node[]; target: Target } | null = null;
 
 function hideLabel(): void {
   label?.remove();
@@ -180,28 +181,35 @@ function showLabel(target: Target): void {
   document.body.appendChild(label);
 }
 
+/** Puts the element's own children back (its `<br>`, `<em>`, accent spans), not their flattened text. */
+function restore(el: HTMLElement, nodes: Node[]): void {
+  el.replaceChildren(...nodes.map((node) => node.cloneNode(true)));
+}
+
 function commit(): void {
   if (!editing) return;
-  const { el, before, target } = editing;
+  const { el, before, nodes, target } = editing;
   editing = null;
-  useEditPreviewStore.getState().setEditingIndex(null);
   el.removeAttribute('contenteditable');
   const value = sanitiseFieldValue(el.innerText ?? el.textContent ?? '');
   if (value === sanitiseFieldValue(before)) {
-    el.textContent = before;
+    restore(el, nodes);
+    useEditPreviewStore.getState().setEditingIndex(null);
     return;
   }
   el.textContent = value;
+  // The draft held back while typing is older than what was typed: it is dropped, not shown. The dashboard's next blocks:set carries the new words.
+  useEditPreviewStore.getState().setEditingIndex(null, { committed: true });
   send({ type: 'field:edit', index: target.index, path: target.path, value });
 }
 
 function cancel(): void {
   if (!editing) return;
-  const { el, before } = editing;
+  const { el, nodes } = editing;
   editing = null;
   useEditPreviewStore.getState().setEditingIndex(null);
   el.removeAttribute('contenteditable');
-  el.textContent = before;
+  restore(el, nodes);
 }
 
 /** The caret at the pointer (a click inside the element) or, for a double-click, the word under it: what the browser does in any editable text. */
@@ -240,7 +248,7 @@ function startEditing(target: Target, at: { x: number; y: number } | null = null
   commit();
   hideLabel();
   const el = target.el;
-  editing = { el, before: el.textContent ?? '', target };
+  editing = { el, before: el.textContent ?? '', nodes: Array.from(el.childNodes).map((node) => node.cloneNode(true)), target };
   useEditPreviewStore.getState().setEditingIndex(target.index);
   el.setAttribute('contenteditable', 'plaintext-only');
   if (el.contentEditable !== 'plaintext-only') el.setAttribute('contenteditable', 'true');

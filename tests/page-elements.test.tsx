@@ -470,6 +470,100 @@ describe('section:preview {index, path, value} sets what a theme can read', () =
   });
 });
 
+describe('blocks:set hints and the typed-in section', () => {
+  const blk = (type: string, text = ''): never => ({ type, data: { text } }) as never;
+
+  it('`changed` keeps the other sections\' objects (nothing re-renders for them); a new length takes the whole draft', async () => {
+    const { applyHint } = await import('../stores/edit-preview-store');
+    const prev = [blk('a'), blk('b'), blk('c')];
+    const next = [blk('a'), blk('b', 'new'), blk('c')];
+    const out = applyHint(prev, next, { changed: [1] });
+    expect(out[0]).toBe(prev[0]);
+    expect(out[1]).toBe(next[1]);
+    expect(out[2]).toBe(prev[2]);
+    expect(applyHint(prev, [...next, blk('d')], { changed: [1] })).toHaveLength(4);
+    expect(applyHint(null, next, { changed: [1] })).toBe(next);
+    expect(applyHint(prev, next, undefined)).toBe(next);
+    expect(applyHint(prev, next, { changed: ['x' as never] })[1]).toBe(prev[1]);
+  });
+
+  it('`editing` keeps the section being typed in as it is', async () => {
+    const { applyHint } = await import('../stores/edit-preview-store');
+    const prev = [blk('a'), blk('b', 'typed'), blk('c')];
+    const next = [blk('a'), blk('b', 'echo'), blk('c', 'other')];
+    const out = applyHint(prev, next, { editing: { index: 1, path: 'text' } });
+    expect(out[1]).toBe(prev[1]);
+    expect(out[2]).toBe(next[2]);
+  });
+
+  it('a draft held back while typing is DROPPED when the words were committed (never re-rendered old), but applied after a cancel', async () => {
+    const { useEditPreviewStore } = await import('../stores/edit-preview-store');
+    const state = () => useEditPreviewStore.getState();
+    state().setBlocks([blk('a', 'old')]);
+    state().setEditingIndex(0);
+    state().setBlocks([blk('a', 'older draft')]);
+    state().setEditingIndex(null, { committed: true });
+    expect(state().blocks).toEqual([blk('a', 'old')]);
+    expect(state().deferred).toBeNull();
+    state().setEditingIndex(0);
+    state().setBlocks([blk('a', 'draft')]);
+    state().setEditingIndex(null);
+    expect(state().blocks).toEqual([blk('a', 'draft')]);
+  });
+});
+
+describe('Esc and an unchanged blur give back the element\'s own children, not flattened text', () => {
+  let undo: () => void;
+  beforeEach(() => {
+    undo = installElementLayer();
+  });
+  afterEach(() => undo());
+
+  it('keeps <br>, <em> and accent spans', () => {
+    document.body.innerHTML = '<main><div data-qk-block-index="0" data-qk-block-type="x"><h2 id="rich" data-queek-field="title" data-queek-kind="heading">Good <em class="accent">food</em><br>for Lagos</h2></div></main>';
+    const h = document.getElementById('rich')!;
+    h.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    h.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    h.textContent = 'Changed';
+    h.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(h.innerHTML).toBe('Good <em class="accent">food</em><br>for Lagos');
+    // An unchanged blur restores them too.
+    h.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    h.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    expect(h.innerHTML).toBe('Good <em class="accent">food</em><br>for Lagos');
+  });
+});
+
+describe('a burst of layout changes cannot starve the reports (max wait)', () => {
+  it('debounceMax runs at the ceiling even when calls keep coming', async () => {
+    const { debounceMax, MAX_WAIT_MS } = await import('../debounce');
+    const fn = vi.fn();
+    const d = debounceMax(fn, 150, MAX_WAIT_MS);
+    for (let t = 0; t < 2000; t += 50) {
+      d.call();
+      await vi.advanceTimersByTimeAsync(50);
+    }
+    // Plain trailing debounce would have run once, at the very end; the ceiling makes it run about every 500 ms.
+    expect(fn.mock.calls.length).toBeGreaterThanOrEqual(3);
+    d.cancel();
+  });
+
+  it('page:size is still reported while the layout changes every 100 ms', async () => {
+    resetPageSize();
+    let height = 3000;
+    Object.defineProperty(document.documentElement, 'scrollHeight', { configurable: true, get: () => height });
+    startPageSize();
+    parent.postMessage.mockClear();
+    for (let i = 0; i < 25; i += 1) {
+      height += 40;
+      document.dispatchEvent(new Event('load'));
+      window.dispatchEvent(new Event('resize'));
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    expect(parent.postMessage.mock.calls.filter(([m]) => m.type === 'page:size').length).toBeGreaterThanOrEqual(3);
+  });
+});
+
 describe('a draft streamed while a section is typed in waits for the caret', () => {
   it('holds the newest draft until the editing ends, then applies it', async () => {
     const { useEditPreviewStore } = await import('../stores/edit-preview-store');

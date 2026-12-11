@@ -1,3 +1,4 @@
+import { MAX_WAIT_MS, debounceMax } from './debounce';
 import { editorTargets, isEditorOrigin, notePeerOrigin } from './editor-origins';
 import { captureQueued, type CaptureRequest, type CaptureScope } from './page-capture';
 import { buildOutline, pageHtml } from './page-outline';
@@ -97,7 +98,7 @@ export function startPageSize(options: { content?: boolean } = {}): void {
   // Already running: announce now (the storefront's origin list may have arrived after the first attempt found no one to tell).
   if (flushSize) return flushSize();
   let last = { height: -Infinity, width: -Infinity };
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  const debounced = debounceMax(() => send(), SIZE_DEBOUNCE_MS, MAX_WAIT_MS);
 
   const send = (): void => {
     const height = options.content ? contentHeight() : document.documentElement.scrollHeight;
@@ -108,10 +109,7 @@ export function startPageSize(options: { content?: boolean } = {}): void {
     last = { height, width };
     for (const origin of targets) post(window.parent, origin, { type: 'page:size', height, width });
   };
-  const soon = (): void => {
-    clearTimeout(timer);
-    timer = setTimeout(send, SIZE_DEBOUNCE_MS);
-  };
+  const soon = debounced.call;
 
   flushSize = send;
   send();
@@ -250,7 +248,7 @@ export function startSectionRects(): void {
   if (typeof window === 'undefined' || window.parent === window) return;
   if (flushRects) return flushRects();
   let last = '';
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  const debounced = debounceMax(() => send(), RECTS_DEBOUNCE_MS, MAX_WAIT_MS);
   const send = (): void => {
     const targets = editorTargets();
     if (targets.length === 0) return;
@@ -261,10 +259,7 @@ export function startSectionRects(): void {
     last = key;
     for (const origin of targets) post(window.parent, origin, payload);
   };
-  const soon = (): void => {
-    clearTimeout(timer);
-    timer = setTimeout(send, RECTS_DEBOUNCE_MS);
-  };
+  const soon = debounced.call;
   flushRects = send;
   send();
   window.addEventListener('resize', soon);

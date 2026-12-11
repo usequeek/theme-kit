@@ -3,6 +3,20 @@
 import { create } from 'zustand';
 import type { Block } from '../types/block';
 
+export interface BlocksHint {
+  changed?: number[];
+  editing?: { index: number; path?: string };
+}
+
+/** The next draft with the hint applied: an index the dashboard did not call changed, or one being typed in, keeps its current object. */
+export function applyHint(prev: Block[] | null, next: Block[], hint?: BlocksHint): Block[] {
+  if (!prev || prev.length !== next.length || !hint) return next;
+  const changed = Array.isArray(hint.changed) ? new Set(hint.changed.filter((i) => Number.isInteger(i))) : null;
+  const typing = hint.editing && Number.isInteger(hint.editing.index) ? hint.editing.index : null;
+  if (!changed && typing === null) return next;
+  return next.map((block, i) => ((changed && !changed.has(i)) || i === typing ? prev[i] : block));
+}
+
 interface EditPreviewState {
   /** Draft sections streamed from the merchant editor. `null` = render what the server sent. */
   blocks: Block[] | null;
@@ -11,11 +25,13 @@ interface EditPreviewState {
   /** Order of the last refresh request — a payload can only carry what was
    *  already saved at that moment. */
   refreshSeq: number;
-  setBlocks: (blocks: Block[]) => void;
+  /** `hint` (the dashboard's, per message): `changed` = the section indexes that differ from the last draft (the others keep their objects, so nothing re-renders for them); `editing` = the field being typed in on the page (that section keeps what it shows). */
+  setBlocks: (blocks: Block[], hint?: BlocksHint) => void;
   /** The section being typed in on the page (inline editing): a draft streamed meanwhile waits for it (`setEditingIndex(null)`). */
   editingIndex: number | null;
   deferred: Block[] | null;
-  setEditingIndex: (index: number | null) => void;
+  /** `committed`: the words typed were sent (`field:edit`): a draft held back meanwhile is older than them and is dropped. */
+  setEditingIndex: (index: number | null, options?: { committed?: boolean }) => void;
   markRefreshRequested: () => void;
   /** Yield to the server, unless the draft is newer than the refresh that produced it. */
   reconcile: () => void;
@@ -53,10 +69,11 @@ export const useEditPreviewStore = create<EditPreviewState>()((set, get) => ({
   editingIndex: null,
   deferred: null,
   // A section being typed in is never re-rendered under the caret: the newest draft waits and lands the moment the editing ends.
-  setBlocks: (blocks) => (get().editingIndex !== null ? set({ deferred: blocks }) : set({ blocks, streamedSeq: nextSeq() })),
-  setEditingIndex: (index) => {
-    const waiting = index === null ? get().deferred : null;
-    set(waiting ? { editingIndex: null, deferred: null, blocks: waiting, streamedSeq: nextSeq() } : { editingIndex: index, ...(index === null ? { deferred: null } : {}) });
+  setBlocks: (blocks, hint) => (get().editingIndex !== null ? set({ deferred: blocks }) : set({ blocks: applyHint(get().blocks, blocks, hint), streamedSeq: nextSeq() })),
+  setEditingIndex: (index, options) => {
+    if (index !== null) return set({ editingIndex: index });
+    const waiting = options?.committed ? null : get().deferred;
+    set(waiting ? { editingIndex: null, deferred: null, blocks: waiting, streamedSeq: nextSeq() } : { editingIndex: null, deferred: null });
   },
   markRefreshRequested: () => set({ refreshSeq: nextSeq() }),
   reconcile: () => {

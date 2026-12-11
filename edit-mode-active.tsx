@@ -7,7 +7,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { rasterise } from './capture-adapter';
 import { applyCanvasMode, isCanvasUrl } from './canvas-mode';
-import { setEditorOrigins } from './editor-origins';
+import { editorTargets, setEditorOrigins } from './editor-origins';
 import { forwardKey, handlePageMessage, startPageSize, startSectionRects, startWheelForward } from './page-bridge';
 import { clearSelectedElement, installElementLayer, isElementsUrl } from './page-elements';
 import { applySectionPreview, applySettingPreview, clearSectionPreview } from './page-preview';
@@ -104,7 +104,7 @@ function ensureParentListener(): void {
     } else if (data.type === 'blocks:set') {
       // The merchant's current draft sections, whole. One message covers a field
       // edit, a reorder, an insert and a delete — no index arithmetic to drift.
-      if (Array.isArray(data.blocks)) useEditPreviewStore.getState().setBlocks(data.blocks as Block[]);
+      if (Array.isArray(data.blocks)) useEditPreviewStore.getState().setBlocks(data.blocks as Block[], { changed: data.changed, editing: data.editing });
     }
   });
   // This whole module is a next/dynamic chunk, fetched separately from the
@@ -135,9 +135,19 @@ function pageStatus(): number | null {
  * no sections). `canvas` tells the board this frame is in canvas mode and `protocol` that it understands the `page:*` messages.
  */
 function announceReady(): void {
-  if (readyAnnounced) return;
+  if (readyAnnounced || typeof window === 'undefined') return;
+  const payload = { type: 'ready', canvas: isCanvasUrl(), protocol: 1, status: pageStatus() };
+  // The mobile app's WebView (`host=native`) has no origin list and keeps `'*'`; every web embed names the editor.
+  if (new URLSearchParams(location.search).get('host') === 'native') {
+    readyAnnounced = true;
+    postBlockMessage(payload);
+    return;
+  }
+  const targets = editorTargets();
+  // The origin list may not have arrived yet (a section's overlay can mount before the bridge): try again when it has, never to '*'.
+  if (window.parent === window || targets.length === 0) return;
   readyAnnounced = true;
-  postBlockMessage({ type: 'ready', canvas: isCanvasUrl(), protocol: 1, status: pageStatus() });
+  for (const origin of targets) window.parent.postMessage({ source: MESSAGE_SOURCE, ...payload }, origin);
 }
 
 export function ActiveBlock({
