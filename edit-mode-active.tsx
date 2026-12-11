@@ -324,7 +324,7 @@ export function ActiveBridge({ editorOrigins }: { editorOrigins?: readonly strin
     // no sections has no overlay to send `ready`, and the page's size goes to the listed editor page only).
     setEditorOrigins(origins ? origins.split('|') : undefined);
     announceReady();
-    startPageSize();
+    startPageSize({ content: isElementsUrl() });
     startSectionRects();
     const undoElements = isElementsUrl() ? installElementLayer() : undefined;
     const undoCanvas = isCanvasUrl() ? applyCanvasMode() : undefined;

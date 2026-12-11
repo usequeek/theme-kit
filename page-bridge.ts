@@ -73,7 +73,26 @@ let flushSize: (() => void) | null = null;
  * Tells the listed editor page how tall this page is: now, then again when it grows or shrinks by more than SIZE_MOVE_PX (or its
  * width changes), after a 150 ms lull. The board sizes a frame to its page with it.
  */
-export function startPageSize(): void {
+/**
+ * The page's own height, never smaller than what it draws. In the store canvas's live frame (`content: true`) the frame is as tall as this
+ * answer, so `scrollHeight` could never shrink again (it is at least the frame's height): the height is the lowest edge of what the
+ * body draws instead (fixed and hidden things do not count).
+ */
+export function contentHeight(doc: Document = document): number {
+  const win = doc.defaultView;
+  const top = win?.scrollY ?? 0;
+  let bottom = 0;
+  for (const el of Array.from(doc.body?.children ?? [])) {
+    const style = win?.getComputedStyle(el);
+    if (!style || style.position === 'fixed' || style.display === 'none' || el.getAttribute('aria-hidden') === 'true') continue;
+    const box = el.getBoundingClientRect();
+    if (box.height === 0) continue;
+    bottom = Math.max(bottom, box.bottom + top + (parseFloat(style.marginBottom) || 0));
+  }
+  return Math.ceil(bottom > 0 ? bottom : doc.documentElement.scrollHeight);
+}
+
+export function startPageSize(options: { content?: boolean } = {}): void {
   if (typeof window === 'undefined' || window.parent === window) return;
   // Already running: announce now (the storefront's origin list may have arrived after the first attempt found no one to tell).
   if (flushSize) return flushSize();
@@ -81,7 +100,7 @@ export function startPageSize(): void {
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const send = (): void => {
-    const height = document.documentElement.scrollHeight;
+    const height = options.content ? contentHeight() : document.documentElement.scrollHeight;
     const width = document.documentElement.clientWidth;
     if (Math.abs(height - last.height) <= SIZE_MOVE_PX && width === last.width) return;
     const targets = editorTargets();
@@ -98,6 +117,14 @@ export function startPageSize(): void {
   send();
   if (typeof ResizeObserver !== 'undefined') new ResizeObserver(soon).observe(document.documentElement);
   window.addEventListener('resize', soon);
+  if (options.content) {
+    // A page that grows or shrinks without its root's box moving (an image or font arriving, a draft re-render, a preview): the body's
+    // children, late loads and the font set all ask for a fresh measurement.
+    if (typeof ResizeObserver !== 'undefined') for (const child of Array.from(document.body?.children ?? [])) new ResizeObserver(soon).observe(child);
+    if (typeof MutationObserver !== 'undefined') new MutationObserver(soon).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden', 'src', 'srcset'] });
+    document.addEventListener('load', soon, true);
+    void document.fonts?.ready.then(soon, () => undefined);
+  }
 }
 
 /** Test seam. */

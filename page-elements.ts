@@ -151,7 +151,9 @@ function placeSelectedTag(): void {
   selected.tag.style.cssText = `position:absolute;left:${Math.max(0, box.left)}px;top:${Math.max(0, box.top - 20)}px;${TAG_STYLE}`;
 }
 
-const SECTION_LABEL_CSS = `.qk-editable-block::after, .qk-editable-block[data-qk-selected="1"]::after { display: none !important; }
+// The live frame is as tall as its page and the camera pans it: the frame's own document never scrolls, not even while its height catches up.
+const SECTION_LABEL_CSS = `html, body { overflow: hidden !important; }
+.qk-editable-block::after, .qk-editable-block[data-qk-selected="1"]::after { display: none !important; }
 [data-queek-field][contenteditable], [data-queek-field][contenteditable] * { caret-color: auto !important; }
 [data-queek-field][contenteditable]::selection, [data-queek-field][contenteditable] *::selection { background: #b4d5fe !important; color: inherit !important; text-shadow: none !important; }`;
 let outlined: HTMLElement | null = null;

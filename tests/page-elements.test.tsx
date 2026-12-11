@@ -7,7 +7,7 @@ const nav = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: nav.refresh }) }));
 
 import { resetEditorOrigins, setEditorOrigins } from '../editor-origins';
-import { collectSectionRects, resetSectionRects, RECTS_DEBOUNCE_MS, startSectionRects } from '../page-bridge';
+import { collectSectionRects, contentHeight, resetPageSize, resetSectionRects, RECTS_DEBOUNCE_MS, SIZE_DEBOUNCE_MS, startPageSize, startSectionRects } from '../page-bridge';
 import { ELEMENT_RECT_DEBOUNCE_MS, clearSelectedElement, installElementLayer, isElementsUrl, kindLabel, sanitiseFieldValue, targetOf } from '../page-elements';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -268,6 +268,57 @@ describe('the selected element\'s box follows it, and the section type label is 
     undo();
     expect(document.querySelector('style[data-qk-element-style]')).toBeNull();
     undo = installElementLayer();
+  });
+});
+
+describe('page:size in the live frame: the whole page, never a scroll box', () => {
+  const sizes = () => parent.postMessage.mock.calls.filter(([m]) => m.type === 'page:size').map(([m]) => m.height);
+  const setHeights = (scrollHeight: number, blocks: Array<[number, number]>): void => {
+    Object.defineProperty(document.documentElement, 'scrollHeight', { configurable: true, value: scrollHeight });
+    [...document.body.children].forEach((el, i) => {
+      const [top, height] = blocks[i] ?? [0, 0];
+      el.getBoundingClientRect = () => rectOf(top, height);
+    });
+  };
+
+  beforeEach(() => resetPageSize());
+
+  it('reports the full height with no 4000 cap, and again after a layout change', async () => {
+    setHeights(6200, [[0, 80], [80, 6120]]);
+    startPageSize({ content: true });
+    expect(sizes()).toEqual([6200]);
+    setHeights(7400, [[0, 80], [80, 7320]]);
+    document.body.appendChild(document.createElement('div'));
+    await vi.advanceTimersByTimeAsync(SIZE_DEBOUNCE_MS + 10);
+    expect(sizes().at(-1)).toBe(7400);
+  });
+
+  it('the height is what the body draws, so a frame as tall as its page can shrink again', () => {
+    // scrollHeight is at least the frame's own height (7400); the content now ends at 5000.
+    setHeights(7400, [[0, 80], [80, 4920]]);
+    expect(contentHeight()).toBe(5000);
+    // A fixed layer (a bar, a pop-up) does not stretch the page.
+    const fixed = document.createElement('div');
+    fixed.style.position = 'fixed';
+    fixed.getBoundingClientRect = () => rectOf(0, 9000);
+    document.body.appendChild(fixed);
+    expect(contentHeight()).toBe(5000);
+  });
+
+  it('a late image or font asks for a fresh measurement', () => {
+    setHeights(3000, [[0, 80], [80, 2920]]);
+    startPageSize({ content: true });
+    setHeights(3600, [[0, 80], [80, 3520]]);
+    document.body.dispatchEvent(new Event('load'));
+    vi.advanceTimersByTime(SIZE_DEBOUNCE_MS + 10);
+    expect(sizes().at(-1)).toBe(3600);
+  });
+
+  it('the element layer keeps the frame\'s own document from ever scrolling', () => {
+    const undo = installElementLayer();
+    expect(document.querySelector('style[data-qk-element-style]')?.textContent).toContain('html, body { overflow: hidden !important; }');
+    undo();
+    expect(document.querySelector('style[data-qk-element-style]')).toBeNull();
   });
 });
 
