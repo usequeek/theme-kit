@@ -579,3 +579,96 @@ describe('a draft streamed while a section is typed in waits for the caret', () 
     expect(state().blocks).toEqual([{ type: 'd' }]);
   });
 });
+
+describe('rich text editing in place', () => {
+  let undo: () => void;
+  const RICH = '<p>Good <strong>food</strong>, see <a href="/menu">the menu</a>.</p><p>Second paragraph</p>';
+  const mount = (inner: string): HTMLElement => {
+    document.body.innerHTML = `<main><div data-qk-block-index="0" data-qk-block-type="content"><div id="r" data-queek-field="body" data-queek-kind="richtext">${inner}</div></div></main>`;
+    return document.getElementById('r')!;
+  };
+  const click = (el: Element): void => {
+    el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+  };
+  const posted = (type: string) => parent.postMessage.mock.calls.filter(([m]) => m.type === type);
+  beforeEach(() => {
+    undo = installElementLayer();
+  });
+  afterEach(() => undo());
+
+  it('a second click edits with formatting kept; blur sends the markdown', () => {
+    const r = mount(RICH);
+    click(r);
+    expect(r.hasAttribute('contenteditable')).toBe(false);
+    click(r);
+    expect(r.getAttribute('contenteditable')).toBe('true');
+    r.querySelector('strong')!.textContent = 'meals';
+    r.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    expect(posted('field:edit')).toHaveLength(1);
+    expect(posted('field:edit')[0][0]).toMatchObject({ index: 0, path: 'body', value: 'Good **meals**, see [the menu](/menu).\n\nSecond paragraph' });
+    expect(r.hasAttribute('contenteditable')).toBe(false);
+    // The edited nodes stay (the next blocks:set re-renders them); no markdown source flashes.
+    expect(r.querySelector('strong')?.textContent).toBe('meals');
+  });
+
+  it('an unchanged edit sends nothing and leaves the markup alone', () => {
+    const r = mount(RICH);
+    click(r);
+    click(r);
+    r.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    expect(posted('field:edit')).toHaveLength(0);
+    expect(r.innerHTML).toBe(RICH);
+  });
+
+  it('Enter makes a paragraph (no commit); Ctrl+Enter saves; Esc restores', () => {
+    const r = mount(RICH);
+    click(r);
+    click(r);
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    r.dispatchEvent(enter);
+    expect(enter.defaultPrevented).toBe(false);
+    expect(r.getAttribute('contenteditable')).toBe('true');
+    r.lastElementChild!.textContent = 'Changed';
+    r.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }));
+    expect(posted('field:edit')[0][0]).toMatchObject({ value: expect.stringContaining('\n\nChanged') });
+    click(r);
+    click(r);
+    r.lastElementChild!.textContent = 'Again';
+    r.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(r.lastElementChild!.textContent).toBe('Changed');
+  });
+
+  it('paste inserts plain text only', () => {
+    const r = mount('<p>Hello</p>');
+    click(r);
+    click(r);
+    r.querySelector('p')!.firstChild && window.getSelection()!.setPosition(r.querySelector('p')!.firstChild, 5);
+    const paste = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, 'clipboardData', { value: { getData: (type: string) => (type === 'text/plain' ? ' <b>world</b>' : '<b>html</b>') } });
+    r.dispatchEvent(paste);
+    expect(paste.defaultPrevented).toBe(true);
+    expect(r.querySelector('b')).toBeNull();
+    expect(r.textContent).toBe('Hello <b>world</b>');
+  });
+
+  it('a table, an image or a value over the limit stays select-only', () => {
+    for (const inner of ['<table><tr><td>a</td></tr></table>', '<p><img src="/a.jpg" alt=""></p>', `<p>${'word '.repeat(500)}</p>`]) {
+      const r = mount(inner);
+      click(r);
+      click(r);
+      expect(r.hasAttribute('contenteditable')).toBe(false);
+      expect(posted('element:click').length).toBeGreaterThan(0);
+    }
+    expect(posted('field:edit')).toHaveLength(0);
+  });
+
+  it('text that grows past the limit while editing is put back, never cut', () => {
+    const r = mount('<p>Short</p>');
+    click(r);
+    click(r);
+    r.querySelector('p')!.textContent = 'x'.repeat(2500);
+    r.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    expect(posted('field:edit')).toHaveLength(0);
+    expect(r.innerHTML).toBe('<p>Short</p>');
+  });
+});

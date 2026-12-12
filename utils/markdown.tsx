@@ -367,3 +367,168 @@ function blockToHtml(block: MarkdownBlock, basePath?: string): string {
 export function renderMarkdownHtml(markdown: string, basePath?: string): string {
   return parseMarkdown(markdown).map((block) => blockToHtml(block, basePath)).join('');
 }
+
+// ── DOM → markdown (the inverse of the HTML emitter, for editing rendered markdown in place) ──────────────────
+
+const INLINE_ALIASES: Record<string, 'strong' | 'em' | 'code'> = { STRONG: 'strong', B: 'strong', EM: 'em', I: 'em', CODE: 'code' };
+const DOM_TEXT = 3;
+const DOM_ELEMENT = 1;
+// eslint-disable-next-line no-control-regex
+const CONTROL_CHARS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
+
+/** Browsers type with `&nbsp;`, wrap in `span`/`font`, and collapse whitespace as HTML does; the grammar has none of that. */
+function domText(raw: string): string | null {
+  // A raw line break inside a text node cannot be told from a hard break once collapsed: not written back.
+  if (/\S[^\S\n]*\n|\n[^\S\n]*\S/.test(raw)) return null;
+  return raw.replace(CONTROL_CHARS, '').replace(/\s+/g, ' ');
+}
+
+function inlineElement(el: Element): MarkdownInline | null {
+  const tag: 'strong' | 'em' | 'code' | 'link' | undefined = el.tagName === 'A' ? 'link' : INLINE_ALIASES[el.tagName];
+  // The grammar has no nesting (bold inside a link, a link inside bold): that cannot be written back.
+  if (!tag || el.children.length > 0) return null;
+  const text = domText(el.textContent ?? '');
+  if (text === null || text === '') return null;
+  if (tag !== 'link') return { kind: tag, text };
+  const href = el.getAttribute('href');
+  return href ? { kind: 'link', label: text, href } : null;
+}
+
+function trimLine(line: MarkdownInline[]): MarkdownInline[] {
+  const out = line.map((node) => ({ ...node }));
+  const first = out[0];
+  const last = out[out.length - 1];
+  if (first?.kind === 'text') first.text = first.text.trimStart();
+  if (last?.kind === 'text') last.text = last.text.trimEnd();
+  return out.filter((node) => node.kind !== 'text' || node.text !== '');
+}
+
+/** Appends the blocks `parent` holds to `blocks`; false when any of it is outside the grammar. */
+function domBlocks(parent: Node, blocks: MarkdownBlock[]): boolean {
+  let lines: MarkdownInline[][] = [[]];
+  const push = (node: MarkdownInline): void => {
+    const line = lines[lines.length - 1];
+    const last = line[line.length - 1];
+    if (node.kind === 'text' && last?.kind === 'text') last.text += node.text;
+    else line.push(node);
+  };
+  const flush = (): void => {
+    const kept = lines.map(trimLine);
+    while (kept.length && kept[0].length === 0) kept.shift();
+    while (kept.length && kept[kept.length - 1].length === 0) kept.pop();
+    if (kept.length) blocks.push({ kind: 'paragraph', lines: kept });
+    lines = [[]];
+  };
+  // A block that may hold only one paragraph (a list item, a heading line, a quote): its lines, or null.
+  const single = (el: Element): MarkdownInline[][] | null => {
+    const inner: MarkdownBlock[] = [];
+    if (!domBlocks(el, inner) || inner.length !== 1 || inner[0].kind !== 'paragraph') return null;
+    return inner[0].lines;
+  };
+  const visit = (node: Node): boolean => {
+    if (node.nodeType === DOM_TEXT) {
+      const text = domText((node as Text).data);
+      if (text === null) return false;
+      if (text !== '') push({ kind: 'text', text });
+      return true;
+    }
+    if (node.nodeType !== DOM_ELEMENT) return true;
+    const el = node as Element;
+    const tag = el.tagName;
+    if (tag === 'BR') {
+      lines.push([]);
+      return true;
+    }
+    if (tag === 'SPAN' || tag === 'FONT') return Array.from(el.childNodes).every(visit);
+    if (tag in INLINE_ALIASES || tag === 'A') {
+      const inline = inlineElement(el);
+      if (!inline) return false;
+      push(inline);
+      return true;
+    }
+    flush();
+    if (tag === 'P' || tag === 'DIV') {
+      if (!domBlocks(el, blocks)) return false;
+    } else if (tag === 'HR') {
+      blocks.push({ kind: 'hr' });
+    } else if (/^H[1-3]$/.test(tag)) {
+      const heading = single(el);
+      if (!heading || heading.length !== 1) return false;
+      blocks.push({ kind: 'heading', level: Number(tag[1]) as 1 | 2 | 3, inline: heading[0] });
+    } else if (tag === 'UL' || tag === 'OL') {
+      const items: MarkdownInline[][] = [];
+      for (const li of Array.from(el.children)) {
+        const item = li.tagName === 'LI' ? single(li) : null;
+        if (!item || item.length !== 1) return false;
+        items.push(item[0]);
+      }
+      blocks.push({ kind: tag === 'UL' ? 'ul' : 'ol', items });
+    } else if (tag === 'BLOCKQUOTE') {
+      const quote = single(el);
+      if (!quote) return false;
+      blocks.push({ kind: 'blockquote', lines: quote });
+    } else {
+      return false;
+    }
+    return true;
+  };
+  if (!Array.from(parent.childNodes).every(visit)) return false;
+  flush();
+  return true;
+}
+
+function inlineToMarkdown(node: MarkdownInline): string {
+  switch (node.kind) {
+    case 'strong':
+      return `**${node.text}**`;
+    case 'em':
+      return `*${node.text}*`;
+    case 'code':
+      return `\`${node.text}\``;
+    case 'link':
+      return `[${node.label}](${node.href})`;
+    case 'image':
+      return `![${node.alt}](${node.src})`;
+    default:
+      return node.text;
+  }
+}
+
+function blockToMarkdown(block: MarkdownBlock): string {
+  const line = (nodes: MarkdownInline[]): string => nodes.map(inlineToMarkdown).join('');
+  switch (block.kind) {
+    case 'heading':
+      return `${'#'.repeat(block.level)} ${line(block.inline)}`;
+    case 'hr':
+      return '---';
+    case 'table':
+      return '';
+    case 'ul':
+      return block.items.map((item) => `- ${line(item)}`).join('\n');
+    case 'ol':
+      return block.items.map((item, i) => `${i + 1}. ${line(item)}`).join('\n');
+    case 'blockquote':
+      return block.lines.map((l) => `> ${line(l)}`).join('\n');
+    default:
+      return block.lines.map(line).join('\n');
+  }
+}
+
+/**
+ * The rendered HTML of a markdown value (`root`'s children) written back as markdown in this file's grammar, or null
+ * when it cannot be written back losslessly: a table or image, markup the grammar has no word for, text the grammar
+ * would read as formatting. Browser-typed markup (`div` paragraphs, `b`/`i`, `span`, `&nbsp;`) normalises to the
+ * grammar. The result is proven by parsing it again: it must give back exactly the blocks read from the DOM.
+ * `inline` mode accepts one plain line (the value of an inline-markdown setting).
+ */
+export function htmlToMarkdown(root: Element, mode: 'block' | 'inline'): string | null {
+  const blocks: MarkdownBlock[] = [];
+  if (!domBlocks(root, blocks)) return null;
+  if (mode === 'inline' && (blocks.length > 1 || (blocks[0] && (blocks[0].kind !== 'paragraph' || blocks[0].lines.length > 1)))) return null;
+  const markdown = blocks.map(blockToMarkdown).join('\n\n');
+  const reparsed = parseMarkdown(markdown).map((block) => {
+    const { key: _key, ...rest } = block;
+    return rest;
+  });
+  return JSON.stringify(reparsed) === JSON.stringify(blocks) ? markdown : null;
+}

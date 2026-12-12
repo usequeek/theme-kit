@@ -10,6 +10,7 @@
 import { MAX_WAIT_MS, debounceMax } from './debounce';
 import { editorTargets } from './editor-origins';
 import { useEditPreviewStore } from './stores/edit-preview-store';
+import { htmlToMarkdown } from './utils/markdown';
 
 const MESSAGE_SOURCE = 'queek-storefront';
 const FIELD = '[data-queek-field]';
@@ -31,6 +32,20 @@ export function kindLabel(kind: string | null): string {
 export function sanitiseFieldValue(raw: string): string {
   // eslint-disable-next-line no-control-regex
   return raw.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, FIELD_VALUE_MAX);
+}
+
+/** Rich text written back as markdown: control characters out, trailing spaces per line gone, 3+ newlines become one blank line. Never cut: the caller refuses a value over FIELD_VALUE_MAX. */
+export function sanitiseMarkdownValue(raw: string): string {
+  // eslint-disable-next-line no-control-regex
+  return raw.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').replace(/[^\S\n]+$/gm, '').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+/** The markdown a rich-text element holds now, or null when it cannot be written back whole (then it is only selectable). */
+function richMarkdown(el: HTMLElement): string | null {
+  const markdown = htmlToMarkdown(el, 'block');
+  if (markdown === null) return null;
+  const value = sanitiseMarkdownValue(markdown);
+  return value.length <= FIELD_VALUE_MAX ? value : null;
 }
 
 function send(payload: Record<string, unknown>): void {
@@ -158,7 +173,7 @@ const SECTION_LABEL_CSS = `html, body { overflow: hidden !important; }
 [data-queek-field][contenteditable], [data-queek-field][contenteditable] * { caret-color: auto !important; }
 [data-queek-field][contenteditable]::selection, [data-queek-field][contenteditable] *::selection { background: #b4d5fe !important; color: inherit !important; text-shadow: none !important; }`;
 let outlined: HTMLElement | null = null;
-let editing: { el: HTMLElement; before: string; nodes: Node[]; target: Target } | null = null;
+let editing: { el: HTMLElement; before: string; nodes: Node[]; target: Target; rich: boolean } | null = null;
 
 function hideLabel(): void {
   label?.remove();
@@ -188,16 +203,18 @@ function restore(el: HTMLElement, nodes: Node[]): void {
 
 function commit(): void {
   if (!editing) return;
-  const { el, before, nodes, target } = editing;
+  const { el, before, nodes, target, rich } = editing;
   editing = null;
   el.removeAttribute('contenteditable');
-  const value = sanitiseFieldValue(el.innerText ?? el.textContent ?? '');
-  if (value === sanitiseFieldValue(before)) {
+  // Rich text keeps its formatting as markdown; what cannot be written back whole (or is too long) is put back, never cut.
+  const value = rich ? richMarkdown(el) : sanitiseFieldValue(el.innerText ?? el.textContent ?? '');
+  if (value === null || value === (rich ? before : sanitiseFieldValue(before))) {
     restore(el, nodes);
     useEditPreviewStore.getState().setEditingIndex(null);
     return;
   }
-  el.textContent = value;
+  // Rich text keeps the edited nodes (the next blocks:set re-renders them); writing the markdown into them would flash its source.
+  if (!rich) el.textContent = value;
   // The draft held back while typing is older than what was typed: it is dropped, not shown. The dashboard's next blocks:set carries the new words.
   useEditPreviewStore.getState().setEditingIndex(null, { committed: true });
   send({ type: 'field:edit', index: target.index, path: target.path, value });
@@ -248,15 +265,36 @@ function startEditing(target: Target, at: { x: number; y: number } | null = null
   commit();
   hideLabel();
   const el = target.el;
-  editing = { el, before: el.textContent ?? '', nodes: Array.from(el.childNodes).map((node) => node.cloneNode(true)), target };
+  const rich = target.kind === 'richtext';
+  editing = { el, before: rich ? (richMarkdown(el) ?? '') : (el.textContent ?? ''), nodes: Array.from(el.childNodes).map((node) => node.cloneNode(true)), target, rich };
   useEditPreviewStore.getState().setEditingIndex(target.index);
-  el.setAttribute('contenteditable', 'plaintext-only');
-  if (el.contentEditable !== 'plaintext-only') el.setAttribute('contenteditable', 'true');
+  el.setAttribute('contenteditable', rich ? 'true' : 'plaintext-only');
+  if (!rich && el.contentEditable !== 'plaintext-only') el.setAttribute('contenteditable', 'true');
   el.focus();
   placeCaret(el, at, word);
 }
 
 const EDITABLE_KINDS = new Set(['heading', 'text', 'button', 'link']);
+
+function canEdit(target: Target): boolean {
+  if (!target.editable) return false;
+  return target.kind === 'richtext' ? richMarkdown(target.el) !== null : EDITABLE_KINDS.has(target.kind ?? '');
+}
+
+/** Pasting into rich text inserts its plain text only: no foreign markup reaches the value. */
+function insertPlainText(text: string): void {
+  if (document.execCommand?.('insertText', false, text)) return;
+  const selection = window.getSelection();
+  if (!selection?.rangeCount) return;
+  const range = selection.getRangeAt(0);
+  range.deleteContents();
+  const node = document.createTextNode(text);
+  range.insertNode(node);
+  range.setStartAfter(node);
+  range.collapse(true);
+  selection.removeAllRanges();
+  selection.addRange(range);
+}
 
 /** Installs the element layer; returns the undo. */
 export function installElementLayer(): () => void {
@@ -278,7 +316,7 @@ export function installElementLayer(): () => void {
     if (editing?.el === target.el) return;
     // Nothing on a marked element follows its link or runs its handler in the editor.
     e.preventDefault();
-    if (selected?.el === target.el && target.editable && EDITABLE_KINDS.has(target.kind ?? '')) {
+    if (selected?.el === target.el && canEdit(target)) {
       startEditing(target, { x: e.clientX, y: e.clientY }, e.detail >= 2);
       return;
     }
@@ -294,7 +332,8 @@ export function installElementLayer(): () => void {
       }
       return;
     }
-    if (e.key === 'Enter' && !e.shiftKey) {
+    // In rich text Enter starts a paragraph (Shift+Enter a line break); ⌘/Ctrl+Enter saves.
+    if (e.key === 'Enter' && !e.shiftKey && (!editing.rich || e.metaKey || e.ctrlKey)) {
       e.preventDefault();
       e.stopPropagation();
       commit();
@@ -303,6 +342,11 @@ export function installElementLayer(): () => void {
       e.stopPropagation();
       cancel();
     }
+  };
+  const onPaste = (e: ClipboardEvent): void => {
+    if (!editing?.rich || !editing.el.contains(e.target as Node)) return;
+    e.preventDefault();
+    insertPlainText(e.clipboardData?.getData('text/plain') ?? '');
   };
   const onFocusOut = (e: FocusEvent): void => {
     if (editing && e.target === editing.el) commit();
@@ -323,11 +367,13 @@ export function installElementLayer(): () => void {
   document.addEventListener('click', onClick, true);
   document.addEventListener('keydown', onKey, true);
   document.addEventListener('focusout', onFocusOut);
+  document.addEventListener('paste', onPaste, true);
   return () => {
     document.removeEventListener('mouseover', onOver);
     document.removeEventListener('click', onClick, true);
     document.removeEventListener('keydown', onKey, true);
     document.removeEventListener('focusout', onFocusOut);
+    document.removeEventListener('paste', onPaste, true);
     cancel();
     hideLabel();
     style.remove();
