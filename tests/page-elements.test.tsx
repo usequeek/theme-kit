@@ -826,4 +826,77 @@ describe('rich text: inline mode, drop, refusal feedback, stale-target guard', (
     t.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
     expect(posted('field:edit')[0][0]).toMatchObject({ scope: 'theme', before: '', value: 'Explore' });
   });
+
+  it('clearing all the text sends an empty value (rich and plain)', () => {
+    const r = mount('<p>Words</p>');
+    click(r);
+    click(r);
+    r.innerHTML = '';
+    r.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    expect(posted('field:edit')[0][0]).toMatchObject({ path: 'body', value: '' });
+    document.body.innerHTML = '<main><div data-qk-block-index="0" data-qk-block-type="x"><h2 id="h" data-queek-field="title" data-queek-kind="heading">Title</h2></div></main>';
+    const h = document.getElementById('h')!;
+    click(h);
+    click(h);
+    h.textContent = '';
+    h.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    expect(posted('field:edit')[1][0]).toMatchObject({ path: 'title', value: '' });
+  });
+
+  it('exactly 2000 characters is accepted, 2001 is refused as too long', () => {
+    const r = mount('<p>Short</p>');
+    click(r);
+    click(r);
+    r.querySelector('p')!.textContent = 'x'.repeat(2000);
+    r.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    expect(posted('field:edit')[0][0].value).toHaveLength(2000);
+    click(r);
+    click(r);
+    r.querySelector('p')!.textContent = 'y'.repeat(2001);
+    r.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    expect(posted('field:refused')[0][0]).toMatchObject({ reason: 'too_long' });
+  });
+
+  it('a multi-line plain paste ends in a field:edit with line breaks, never a silent restore', () => {
+    const r = mount('<p>Hello</p>');
+    click(r);
+    click(r);
+    window.getSelection()!.setPosition(r.querySelector('p')!.firstChild, 5);
+    const paste = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, 'clipboardData', { value: { getData: () => '\na\r\nb' } });
+    r.dispatchEvent(paste);
+    r.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    expect(posted('field:edit')[0][0]).toMatchObject({ value: 'Hello\na\nb' });
+  });
+
+  it('an unset element cleared to nothing sends nothing', () => {
+    document.body.innerHTML = '<footer><h3 id="t" data-queek-field="footer.heading" data-queek-kind="heading" data-queek-scope="theme" data-queek-unset="1">Quick links</h3></footer>';
+    const t = document.getElementById('t')!;
+    click(t);
+    click(t);
+    t.textContent = '';
+    t.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    expect(posted('field:edit')).toHaveLength(0);
+  });
+
+  it('an inline rich value with a <br> stays inline: Enter saves, no paragraph', () => {
+    const r = mount('Fast<br>free');
+    click(r);
+    click(r);
+    r.appendChild(document.createTextNode('!'));
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    r.dispatchEvent(enter);
+    expect(enter.defaultPrevented).toBe(true);
+    expect(posted('field:edit')[0][0]).toMatchObject({ value: 'Fast\nfree!' });
+  });
+
+  it('field:refused from a theme element carries scope theme', () => {
+    document.body.innerHTML = '<footer><div id="c" data-queek-field="footer.tagline" data-queek-kind="richtext" data-queek-scope="theme"><p>Old</p></div></footer>';
+    const c = document.getElementById('c')!;
+    click(c);
+    click(c);
+    c.innerHTML = '<p>a <u>b</u></p>';
+    c.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    expect(posted('field:refused')[0][0]).toMatchObject({ scope: 'theme', index: null, path: 'footer.tagline', reason: 'unsupported' });
+  });
 });

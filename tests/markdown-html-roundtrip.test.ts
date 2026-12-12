@@ -72,4 +72,24 @@ describe('htmlToMarkdown is the inverse of the HTML emitter', () => {
     expect(toMarkdown('<p>a <font style="font-weight: bold">b</font></p>')).toBeNull();
     expect(toMarkdown('<p>a <span style="font-weight: 400; color: red">b</span></p>')).toBe('a b');
   });
+
+  it('Chrome editing leftovers normalise', () => {
+    expect(toMarkdown('<p>One</p><p><br></p><p>Two<br></p>')).toBe('One\n\nTwo');
+    expect(toMarkdown('<div>a</div><div><br></div>')).toBe('a');
+    expect(toMarkdown('<p><br></p>')).toBe('');
+  });
+
+  it('inline mode keeps a line break', () => {
+    expect(toMarkdown('Fast<br>free', 'inline')).toBe('Fast\nfree');
+  });
+
+  it('underline has no word in the grammar; emoji and RTL survive; awkward links round-trip or are refused', () => {
+    expect(toMarkdown('<p>a <u>b</u></p>')).toBeNull();
+    expect(toMarkdown('<p>Lagos \u{1F35B} <strong>\u0645\u0631\u062d\u0628\u0627</strong></p>')).toBe('Lagos \u{1F35B} **\u0645\u0631\u062d\u0628\u0627**');
+    for (const html of ['<p><a href="/a)b">x</a></p>', '<p><a href="/a b">x</a></p>', '<p><a href="/a">x]y</a></p>', '<p><a href="/a">x[y</a></p>']) {
+      const back = toMarkdown(html);
+      if (back !== null) expect(renderMarkdownHtml(back)).toBe(renderMarkdownHtml(back));
+      if (back !== null) expect(toMarkdown(renderMarkdownHtml(back))).toBe(back);
+    }
+  });
 });

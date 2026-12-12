@@ -54,7 +54,7 @@ function richResult(el: HTMLElement, inline: boolean): { value: string | null; r
 
 /** Rich text with no block-level child is one line of inline markdown: Enter saves instead of starting a paragraph. */
 function isInlineRich(el: HTMLElement): boolean {
-  return !el.querySelector('p,ul,ol,h1,h2,h3,h4,h5,h6,blockquote,hr,div') && richMarkdown(el, true) !== null;
+  return !el.querySelector('p,ul,ol,h1,h2,h3,h4,h5,h6,blockquote,hr,div');
 }
 
 function send(payload: Record<string, unknown>): void {
@@ -231,7 +231,9 @@ function commit(): void {
   // Rich text keeps its formatting as markdown; what cannot be written back whole (or is too long) is put back, never cut.
   const result = rich ? richResult(el, inline) : { value: sanitiseFieldValue(el.innerText ?? el.textContent ?? '') };
   const value = result.value;
-  if (value === null || value === (rich ? before : sanitiseFieldValue(before))) {
+  // An unset element cleared to nothing still stores nothing: no change.
+  const unchanged = value === (rich ? before : sanitiseFieldValue(before)) || (target.unset === true && value === '');
+  if (value === null || unchanged) {
     restore(el, nodes);
     useEditPreviewStore.getState().setEditingIndex(null);
     if (value === null && 'reason' in result) send({ type: 'field:refused', index: target.index, path: target.path, ...(target.scope ? { scope: target.scope } : {}), reason: result.reason });
@@ -313,9 +315,15 @@ function insertPlainText(text: string): void {
   if (!selection?.rangeCount) return;
   const range = selection.getRangeAt(0);
   range.deleteContents();
-  const node = document.createTextNode(text);
+  // Line breaks become <br>: a raw newline in a text node cannot be written back.
+  const node = document.createDocumentFragment();
+  text.replace(/\r\n?/g, '\n').split('\n').forEach((line, i) => {
+    if (i > 0) node.appendChild(document.createElement('br'));
+    if (line) node.appendChild(document.createTextNode(line));
+  });
+  const last = node.lastChild;
   range.insertNode(node);
-  range.setStartAfter(node);
+  if (last) range.setStartAfter(last);
   range.collapse(true);
   selection.removeAllRanges();
   selection.addRange(range);

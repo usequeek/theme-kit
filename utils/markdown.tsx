@@ -528,13 +528,13 @@ function blockToMarkdown(block: MarkdownBlock): string {
  * when it cannot be written back losslessly: a table or image, markup the grammar has no word for, text the grammar
  * would read as formatting. Browser-typed markup (`div` paragraphs, `b`/`i`, `span`, `&nbsp;`) normalises to the
  * grammar. The result is proven by parsing it again: it must give back exactly the blocks read from the DOM.
- * `inline` mode accepts one plain line (the value of an inline-markdown setting).
+ * `inline` mode accepts one paragraph (line breaks allowed), the value of an inline-markdown setting.
  */
 export function htmlToMarkdown(root: Element, mode: 'block' | 'inline'): string | null {
   const blocks: MarkdownBlock[] = [];
   // A link or image the shopper render refuses (whatsapp:, data:...) shows as a [data-qk-refused] span: refused below, never written over.
   if (!domBlocks(root, blocks)) return null;
-  if (mode === 'inline' && (blocks.length > 1 || (blocks[0] && (blocks[0].kind !== 'paragraph' || blocks[0].lines.length > 1)))) return null;
+  if (mode === 'inline' && (blocks.length > 1 || (blocks[0] && blocks[0].kind !== 'paragraph'))) return null;
   const markdown = blocks.map(blockToMarkdown).join('\n\n');
   const reparsed = parseMarkdown(markdown).map((block) => {
     const { key: _key, ...rest } = block;
