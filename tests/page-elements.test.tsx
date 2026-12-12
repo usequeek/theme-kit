@@ -735,3 +735,81 @@ describe('theme-scoped elements (footer, template page titles)', () => {
     expect(posted('element:click')[0][0]).not.toHaveProperty('scope');
   });
 });
+
+describe('rich text: inline mode, drop, refusal feedback, stale-target guard', () => {
+  let undo: () => void;
+  const click = (el: Element): void => {
+    el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+  };
+  const posted = (type: string) => parent.postMessage.mock.calls.filter(([m]) => m.type === type);
+  const mount = (inner: string, attrs = ''): HTMLElement => {
+    document.body.innerHTML = `<main><div data-qk-block-index="0" data-qk-block-type="content"><div id="r" data-queek-field="body" data-queek-kind="richtext" ${attrs}>${inner}</div></div></main>`;
+    return document.getElementById('r')!;
+  };
+  beforeEach(() => {
+    undo = installElementLayer();
+  });
+  afterEach(() => undo());
+
+  it('inline rich text (no block child): Enter saves, value is one line', () => {
+    const r = mount('Fast <strong>delivery</strong>');
+    click(r);
+    click(r);
+    r.querySelector('strong')!.textContent = 'free delivery';
+    r.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    expect(posted('field:edit')[0][0]).toMatchObject({ value: 'Fast **free delivery**' });
+    expect(r.hasAttribute('contenteditable')).toBe(false);
+  });
+
+  it('drop inserts plain text only', () => {
+    const r = mount('<p>Hello</p>');
+    click(r);
+    click(r);
+    window.getSelection()!.setPosition(r.querySelector('p')!.firstChild, 5);
+    const drop = new Event('drop', { bubbles: true, cancelable: true });
+    Object.defineProperty(drop, 'dataTransfer', { value: { getData: (t: string) => (t === 'text/plain' ? ' there' : '<i>x</i>') } });
+    r.querySelector('p')!.dispatchEvent(drop);
+    expect(drop.defaultPrevented).toBe(true);
+    expect(r.querySelector('i')).toBeNull();
+    expect(r.textContent).toBe('Hello there');
+  });
+
+  it('a commit that cannot be written back sends field:refused and restores', () => {
+    const r = mount('<p>Short</p>');
+    click(r);
+    click(r);
+    r.innerHTML = '<table><tr><td>x</td></tr></table>';
+    r.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    expect(posted('field:refused')[0][0]).toMatchObject({ type: 'field:refused', index: 0, path: 'body', reason: 'unsupported' });
+    expect(r.innerHTML).toBe('<p>Short</p>');
+    click(r);
+    click(r);
+    r.querySelector('p')!.textContent = 'x'.repeat(2500);
+    r.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    expect(posted('field:refused')[1][0]).toMatchObject({ reason: 'too_long' });
+    expect(posted('field:edit')).toHaveLength(0);
+  });
+
+  it('field:edit carries before for a theme target only', () => {
+    document.body.innerHTML = '<footer><h3 id="t" data-queek-field="footer.heading" data-queek-kind="heading" data-queek-scope="theme">Shop</h3></footer>';
+    const t = document.getElementById('t')!;
+    click(t);
+    click(t);
+    t.textContent = 'Visit';
+    t.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    expect(posted('field:edit')[0][0]).toMatchObject({ scope: 'theme', before: 'Shop', value: 'Visit' });
+    const r = mount('<p>Old</p>');
+    click(r);
+    click(r);
+    r.querySelector('p')!.textContent = 'New';
+    r.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    expect(posted('field:edit')[1][0]).not.toHaveProperty('before');
+    document.body.innerHTML = '<footer><div id="c" data-queek-field="footer.tagline" data-queek-kind="richtext" data-queek-scope="theme"><p>Old</p></div></footer>';
+    const c = document.getElementById('c')!;
+    click(c);
+    click(c);
+    c.querySelector('p')!.textContent = 'New';
+    c.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    expect(posted('field:edit')[2][0]).toMatchObject({ scope: 'theme', before: 'Old', value: 'New' });
+  });
+});

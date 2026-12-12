@@ -53,4 +53,23 @@ describe('htmlToMarkdown is the inverse of the HTML emitter', () => {
     expect(toMarkdown('<p>a</p><p>b</p>', 'inline')).toBeNull();
     expect(toMarkdown('<ul><li>a</li></ul>', 'inline')).toBeNull();
   });
+
+  it('editor render marks what the shopper render refuses; such a field is not written back', () => {
+    const md = 'Chat on [WhatsApp](whatsapp://send?phone=1) or ![pic](data:image/png;base64,AAAA)';
+    const shopper = renderMarkdownHtml(md);
+    expect(shopper).not.toContain('data-qk-refused');
+    expect(renderMarkdownHtml(md, undefined, { editor: false })).toBe(shopper);
+    const editor = renderMarkdownHtml(md, undefined, { editor: true });
+    expect(editor).toContain('<span data-qk-refused="link">WhatsApp</span>');
+    expect(editor).toContain('<span data-qk-refused="image"></span>');
+    expect(toMarkdown(editor)).toBeNull();
+    expect(renderMarkdownHtml('Plain [ok](/a)', undefined, { editor: true })).toBe(renderMarkdownHtml('Plain [ok](/a)'));
+  });
+
+  it('a span styled bold or italic (Chrome merges <strong> into one) is refused, a plain span is not', () => {
+    expect(toMarkdown('<p>a <span style="font-weight: 700;">b</span></p>')).toBeNull();
+    expect(toMarkdown('<p>a <span style="font-style: italic;">b</span></p>')).toBeNull();
+    expect(toMarkdown('<p>a <font style="font-weight: bold">b</font></p>')).toBeNull();
+    expect(toMarkdown('<p>a <span style="font-weight: 400; color: red">b</span></p>')).toBe('a b');
+  });
 });

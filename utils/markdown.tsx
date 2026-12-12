@@ -312,7 +312,7 @@ function safeUrl(url: string): string | null {
   return SAFE_URL.test(cleaned) ? url : null;
 }
 
-function inlineToHtml(nodes: MarkdownInline[], basePath?: string): string {
+function inlineToHtml(nodes: MarkdownInline[], basePath?: string, editor = false): string {
   return nodes.map((node) => {
     switch (node.kind) {
       case 'strong':
@@ -321,11 +321,12 @@ function inlineToHtml(nodes: MarkdownInline[], basePath?: string): string {
         return `<${node.kind}>${escapeHtml(node.text)}</${node.kind}>`;
       case 'image': {
         const src = safeUrl(node.src);
-        return src === null ? '' : `<img src="${escapeHtml(src)}" alt="${escapeHtml(node.alt)}" loading="lazy" style="max-width:100%;height:auto;display:block"/>`;
+        if (src === null) return editor ? '<span data-qk-refused="image"></span>' : '';
+        return `<img src="${escapeHtml(src)}" alt="${escapeHtml(node.alt)}" loading="lazy" style="max-width:100%;height:auto;display:block"/>`;
       }
       case 'link': {
         const href = safeUrl(node.href);
-        if (href === null) return escapeHtml(node.label);
+        if (href === null) return editor ? `<span data-qk-refused="link">${escapeHtml(node.label)}</span>` : escapeHtml(node.label);
         const resolved = escapeHtml(withBasePath(href, basePath));
         const isExternal = href.startsWith('http://') || href.startsWith('https://');
         return `<a href="${resolved}"${isExternal ? ' target="_blank" rel="noopener noreferrer"' : ''}>${escapeHtml(node.label)}</a>`;
@@ -336,26 +337,26 @@ function inlineToHtml(nodes: MarkdownInline[], basePath?: string): string {
   }).join('');
 }
 
-function linesToHtml(lines: MarkdownInline[][], basePath?: string): string {
-  return lines.map((line) => inlineToHtml(line, basePath)).join('<br/>');
+function linesToHtml(lines: MarkdownInline[][], basePath?: string, editor = false): string {
+  return lines.map((line) => inlineToHtml(line, basePath, editor)).join('<br/>');
 }
 
-function blockToHtml(block: MarkdownBlock, basePath?: string): string {
+function blockToHtml(block: MarkdownBlock, basePath?: string, editor = false): string {
   switch (block.kind) {
     case 'heading':
-      return `<h${block.level}>${inlineToHtml(block.inline, basePath)}</h${block.level}>`;
+      return `<h${block.level}>${inlineToHtml(block.inline, basePath, editor)}</h${block.level}>`;
     case 'hr':
       return '<hr/>';
     case 'table':
-      return `<table><thead><tr>${block.head.map((h) => `<th>${inlineToHtml(h, basePath)}</th>`).join('')}</tr></thead>`
-        + `<tbody>${block.rows.map((cells) => `<tr>${cells.map((c) => `<td>${inlineToHtml(c, basePath)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+      return `<table><thead><tr>${block.head.map((h) => `<th>${inlineToHtml(h, basePath, editor)}</th>`).join('')}</tr></thead>`
+        + `<tbody>${block.rows.map((cells) => `<tr>${cells.map((c) => `<td>${inlineToHtml(c, basePath, editor)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
     case 'ul':
     case 'ol':
-      return `<${block.kind}>${block.items.map((item) => `<li>${inlineToHtml(item, basePath)}</li>`).join('')}</${block.kind}>`;
+      return `<${block.kind}>${block.items.map((item) => `<li>${inlineToHtml(item, basePath, editor)}</li>`).join('')}</${block.kind}>`;
     case 'blockquote':
-      return `<blockquote>${linesToHtml(block.lines, basePath)}</blockquote>`;
+      return `<blockquote>${linesToHtml(block.lines, basePath, editor)}</blockquote>`;
     default:
-      return `<p>${linesToHtml(block.lines, basePath)}</p>`;
+      return `<p>${linesToHtml(block.lines, basePath, editor)}</p>`;
   }
 }
 
@@ -363,9 +364,12 @@ function blockToHtml(block: MarkdownBlock, basePath?: string): string {
  * The same markdown as an HTML string, for server-side renderers that cannot run React (the Liquid payload builder
  * pre-renders every markdown setting with it). Same grammar as `renderMarkdown`; internal links are plain anchors
  * (the page's runtime moves them client-side), and `href`/`src` keep only http(s), mailto, tel and relative URLs.
+ * `editor: true` (the verified edit render only) marks what that refuses (`<span data-qk-refused="link|image">`) so the canvas can
+ * tell the field cannot be written back whole; without it the output is what shoppers get, byte for byte.
  */
-export function renderMarkdownHtml(markdown: string, basePath?: string): string {
-  return parseMarkdown(markdown).map((block) => blockToHtml(block, basePath)).join('');
+export function renderMarkdownHtml(markdown: string, basePath?: string, opts?: { editor?: boolean }): string {
+  const editor = opts?.editor === true;
+  return parseMarkdown(markdown).map((block) => blockToHtml(block, basePath, editor)).join('');
 }
 
 // ── DOM → markdown (the inverse of the HTML emitter, for editing rendered markdown in place) ──────────────────
@@ -439,7 +443,12 @@ function domBlocks(parent: Node, blocks: MarkdownBlock[]): boolean {
       lines.push([]);
       return true;
     }
-    if (tag === 'SPAN' || tag === 'FONT') return Array.from(el.childNodes).every(visit);
+    if (tag === 'SPAN' || tag === 'FONT') {
+      // Chrome turns <strong>/<em> into styled spans when blocks merge; reading them as plain text would drop the bold.
+      const { fontWeight, fontStyle } = (el as HTMLElement).style ?? {};
+      if (el.hasAttribute('data-qk-refused') || /^(bold|bolder|[6-9]\d\d)$/.test(fontWeight ?? '') || /italic|oblique/.test(fontStyle ?? '')) return false;
+      return Array.from(el.childNodes).every(visit);
+    }
     if (tag in INLINE_ALIASES || tag === 'A') {
       const inline = inlineElement(el);
       if (!inline) return false;
@@ -523,6 +532,7 @@ function blockToMarkdown(block: MarkdownBlock): string {
  */
 export function htmlToMarkdown(root: Element, mode: 'block' | 'inline'): string | null {
   const blocks: MarkdownBlock[] = [];
+  // A link or image the shopper render refuses (whatsapp:, data:...) shows as a [data-qk-refused] span: refused below, never written over.
   if (!domBlocks(root, blocks)) return null;
   if (mode === 'inline' && (blocks.length > 1 || (blocks[0] && (blocks[0].kind !== 'paragraph' || blocks[0].lines.length > 1)))) return null;
   const markdown = blocks.map(blockToMarkdown).join('\n\n');

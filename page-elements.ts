@@ -41,11 +41,20 @@ export function sanitiseMarkdownValue(raw: string): string {
 }
 
 /** The markdown a rich-text element holds now, or null when it cannot be written back whole (then it is only selectable). */
-function richMarkdown(el: HTMLElement): string | null {
-  const markdown = htmlToMarkdown(el, 'block');
-  if (markdown === null) return null;
+function richMarkdown(el: HTMLElement, inline = false): string | null {
+  return richResult(el, inline).value;
+}
+
+function richResult(el: HTMLElement, inline: boolean): { value: string | null; reason?: 'unsupported' | 'too_long' } {
+  const markdown = htmlToMarkdown(el, inline ? 'inline' : 'block');
+  if (markdown === null) return { value: null, reason: 'unsupported' };
   const value = sanitiseMarkdownValue(markdown);
-  return value.length <= FIELD_VALUE_MAX ? value : null;
+  return value.length <= FIELD_VALUE_MAX ? { value } : { value: null, reason: 'too_long' };
+}
+
+/** Rich text with no block-level child is one line of inline markdown: Enter saves instead of starting a paragraph. */
+function isInlineRich(el: HTMLElement): boolean {
+  return !el.querySelector('p,ul,ol,h1,h2,h3,h4,h5,h6,blockquote,hr,div') && richMarkdown(el, true) !== null;
 }
 
 function send(payload: Record<string, unknown>): void {
@@ -184,7 +193,7 @@ const SECTION_LABEL_CSS = `html, body { overflow: hidden !important; }
 [data-queek-field][contenteditable], [data-queek-field][contenteditable] * { caret-color: auto !important; }
 [data-queek-field][contenteditable]::selection, [data-queek-field][contenteditable] *::selection { background: #b4d5fe !important; color: inherit !important; text-shadow: none !important; }`;
 let outlined: HTMLElement | null = null;
-let editing: { el: HTMLElement; before: string; nodes: Node[]; target: Target; rich: boolean } | null = null;
+let editing: { el: HTMLElement; before: string; nodes: Node[]; target: Target; rich: boolean; inline: boolean } | null = null;
 
 function hideLabel(): void {
   label?.remove();
@@ -214,21 +223,23 @@ function restore(el: HTMLElement, nodes: Node[]): void {
 
 function commit(): void {
   if (!editing) return;
-  const { el, before, nodes, target, rich } = editing;
+  const { el, before, nodes, target, rich, inline } = editing;
   editing = null;
   el.removeAttribute('contenteditable');
   // Rich text keeps its formatting as markdown; what cannot be written back whole (or is too long) is put back, never cut.
-  const value = rich ? richMarkdown(el) : sanitiseFieldValue(el.innerText ?? el.textContent ?? '');
+  const result = rich ? richResult(el, inline) : { value: sanitiseFieldValue(el.innerText ?? el.textContent ?? '') };
+  const value = result.value;
   if (value === null || value === (rich ? before : sanitiseFieldValue(before))) {
     restore(el, nodes);
     useEditPreviewStore.getState().setEditingIndex(null);
+    if (value === null && 'reason' in result) send({ type: 'field:refused', index: target.index, path: target.path, ...(target.scope ? { scope: target.scope } : {}), reason: result.reason });
     return;
   }
   // Rich text keeps the edited nodes (the next blocks:set re-renders them); writing the markdown into them would flash its source.
   if (!rich) el.textContent = value;
   // The draft held back while typing is older than what was typed: it is dropped, not shown. The dashboard's next blocks:set carries the new words.
   useEditPreviewStore.getState().setEditingIndex(null, { committed: true });
-  send({ type: 'field:edit', index: target.index, path: target.path, value, ...(target.scope ? { scope: target.scope } : {}) });
+  send({ type: 'field:edit', index: target.index, path: target.path, value, ...(target.scope ? { scope: target.scope, before: rich ? before : sanitiseFieldValue(before) } : {}) });
 }
 
 function cancel(): void {
@@ -277,7 +288,8 @@ function startEditing(target: Target, at: { x: number; y: number } | null = null
   hideLabel();
   const el = target.el;
   const rich = target.kind === 'richtext';
-  editing = { el, before: rich ? (richMarkdown(el) ?? '') : (el.textContent ?? ''), nodes: Array.from(el.childNodes).map((node) => node.cloneNode(true)), target, rich };
+  const inline = rich && isInlineRich(el);
+  editing = { el, before: rich ? (richMarkdown(el, inline) ?? '') : (el.textContent ?? ''), inline, nodes: Array.from(el.childNodes).map((node) => node.cloneNode(true)), target, rich };
   useEditPreviewStore.getState().setEditingIndex(target.index);
   el.setAttribute('contenteditable', rich ? 'true' : 'plaintext-only');
   if (!rich && el.contentEditable !== 'plaintext-only') el.setAttribute('contenteditable', 'true');
@@ -343,8 +355,8 @@ export function installElementLayer(): () => void {
       }
       return;
     }
-    // In rich text Enter starts a paragraph (Shift+Enter a line break); ⌘/Ctrl+Enter saves.
-    if (e.key === 'Enter' && !e.shiftKey && (!editing.rich || e.metaKey || e.ctrlKey)) {
+    // In block rich text Enter starts a paragraph (Shift+Enter a line break); ⌘/Ctrl+Enter saves. Inline rich text is one line: Enter saves.
+    if (e.key === 'Enter' && !e.shiftKey && (!editing.rich || editing.inline || e.metaKey || e.ctrlKey)) {
       e.preventDefault();
       e.stopPropagation();
       commit();
@@ -358,6 +370,11 @@ export function installElementLayer(): () => void {
     if (!editing?.rich || !editing.el.contains(e.target as Node)) return;
     e.preventDefault();
     insertPlainText(e.clipboardData?.getData('text/plain') ?? '');
+  };
+  const onDrop = (e: DragEvent): void => {
+    if (!editing?.rich || !editing.el.contains(e.target as Node)) return;
+    e.preventDefault();
+    insertPlainText(e.dataTransfer?.getData('text/plain') ?? '');
   };
   const onFocusOut = (e: FocusEvent): void => {
     if (editing && e.target === editing.el) commit();
@@ -379,12 +396,14 @@ export function installElementLayer(): () => void {
   document.addEventListener('keydown', onKey, true);
   document.addEventListener('focusout', onFocusOut);
   document.addEventListener('paste', onPaste, true);
+  document.addEventListener('drop', onDrop, true);
   return () => {
     document.removeEventListener('mouseover', onOver);
     document.removeEventListener('click', onClick, true);
     document.removeEventListener('keydown', onKey, true);
     document.removeEventListener('focusout', onFocusOut);
     document.removeEventListener('paste', onPaste, true);
+    document.removeEventListener('drop', onDrop, true);
     cancel();
     hideLabel();
     style.remove();
