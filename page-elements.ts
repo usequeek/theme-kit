@@ -73,6 +73,8 @@ interface Target {
   editable: boolean;
   /** `'theme'` for a theme-level value (no section index); absent for a section's own setting. */
   scope?: 'theme';
+  /** A theme fallback is showing, nothing is stored: the edit's `before` is the stored empty value, not the words on the page. */
+  unset?: boolean;
 }
 
 /** The marked element under `node`, with the section it sits in. A section drawn from records (no block index) is not editable. */
@@ -87,7 +89,7 @@ export function targetOf(node: EventTarget | null): Target | null {
   // An unknown scope is a mark this kit does not understand: selectable, never editable.
   if (el.hasAttribute('data-queek-scope')) {
     const theme = el.getAttribute('data-queek-scope') === 'theme';
-    return { el, index: null, path, kind, editable: theme && THEME_FIELD_PATH.test(path), ...(theme ? { scope: 'theme' as const } : {}) };
+    return { el, index: null, path, kind, editable: theme && THEME_FIELD_PATH.test(path), ...(theme ? { scope: 'theme' as const } : {}), ...(el.getAttribute('data-queek-unset') === '1' ? { unset: true } : {}) };
   }
   return { el, index, path, kind, editable: index !== null && Number.isInteger(index) };
 }
@@ -239,7 +241,7 @@ function commit(): void {
   if (!rich) el.textContent = value;
   // The draft held back while typing is older than what was typed: it is dropped, not shown. The dashboard's next blocks:set carries the new words.
   useEditPreviewStore.getState().setEditingIndex(null, { committed: true });
-  send({ type: 'field:edit', index: target.index, path: target.path, value, ...(target.scope ? { scope: target.scope, before: rich ? before : sanitiseFieldValue(before) } : {}) });
+  send({ type: 'field:edit', index: target.index, path: target.path, value, ...(target.scope ? { scope: target.scope, before: target.unset ? '' : rich ? before : sanitiseFieldValue(before) } : {}) });
 }
 
 function cancel(): void {

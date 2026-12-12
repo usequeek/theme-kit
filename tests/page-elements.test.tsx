@@ -812,4 +812,18 @@ describe('rich text: inline mode, drop, refusal feedback, stale-target guard', (
     c.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
     expect(posted('field:edit')[2][0]).toMatchObject({ scope: 'theme', before: 'Old', value: 'New' });
   });
+
+  it('an unset theme element (fallback showing) sends before "" and nothing when the text is left as the fallback', () => {
+    document.body.innerHTML = '<footer><h3 id="t" data-queek-field="footer.heading" data-queek-kind="heading" data-queek-scope="theme" data-queek-unset="1">Quick links</h3></footer>';
+    const t = document.getElementById('t')!;
+    click(t);
+    click(t);
+    t.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    expect(posted('field:edit')).toHaveLength(0);
+    click(t);
+    click(t);
+    t.textContent = 'Explore';
+    t.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    expect(posted('field:edit')[0][0]).toMatchObject({ scope: 'theme', before: '', value: 'Explore' });
+  });
 });
