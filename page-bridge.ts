@@ -69,6 +69,7 @@ export async function handlePageMessage(event: MessageEvent): Promise<boolean> {
 }
 
 let flushSize: (() => void) | null = null;
+let stopSize: (() => void) | null = null;
 
 /**
  * Tells the listed editor page how tall this page is: now, then again when it grows or shrinks by more than SIZE_MOVE_PX (or its
@@ -101,6 +102,8 @@ export function startPageSize(options: { content?: boolean } = {}): void {
   const debounced = debounceMax(() => send(), SIZE_DEBOUNCE_MS, MAX_WAIT_MS);
 
   const send = (): void => {
+    // A late observer or timer can fire after the page (or a test's DOM) is gone.
+    if (typeof document === 'undefined') return;
     const height = options.content ? contentHeight() : document.documentElement.scrollHeight;
     const width = document.documentElement.clientWidth;
     if (Math.abs(height - last.height) <= SIZE_MOVE_PX && width === last.width) return;
@@ -113,20 +116,42 @@ export function startPageSize(options: { content?: boolean } = {}): void {
 
   flushSize = send;
   send();
-  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(soon).observe(document.documentElement);
+  const observers: Array<{ disconnect: () => void }> = [];
+  const watch = (observer: { disconnect: () => void }, observe: () => void): void => {
+    observers.push(observer);
+    observe();
+  };
+  stopSize = () => {
+    window.removeEventListener('resize', soon);
+    document.removeEventListener('load', soon, true);
+    observers.forEach((o) => o.disconnect());
+    debounced.cancel();
+  };
+  if (typeof ResizeObserver !== 'undefined') {
+    const root = new ResizeObserver(soon);
+    watch(root, () => root.observe(document.documentElement));
+  }
   window.addEventListener('resize', soon);
   if (options.content) {
     // A page that grows or shrinks without its root's box moving (an image or font arriving, a draft re-render, a preview): the body's
     // children, late loads and the font set all ask for a fresh measurement.
-    if (typeof ResizeObserver !== 'undefined') for (const child of Array.from(document.body?.children ?? [])) new ResizeObserver(soon).observe(child);
-    if (typeof MutationObserver !== 'undefined') new MutationObserver(soon).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden', 'src', 'srcset'] });
+    if (typeof ResizeObserver !== 'undefined') {
+      const children = new ResizeObserver(soon);
+      watch(children, () => Array.from(document.body?.children ?? []).forEach((child) => children.observe(child)));
+    }
+    if (typeof MutationObserver !== 'undefined') {
+      const mutations = new MutationObserver(soon);
+      watch(mutations, () => mutations.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden', 'src', 'srcset'] }));
+    }
     document.addEventListener('load', soon, true);
     void document.fonts?.ready.then(soon, () => undefined);
   }
 }
 
-/** Test seam. */
+/** Test seam: also stops the listeners and observers `startPageSize` installed. */
 export function resetPageSize(): void {
+  stopSize?.();
+  stopSize = null;
   flushSize = null;
 }
 
@@ -238,6 +263,7 @@ export function collectSectionRects(doc: Document = document): SectionRect[] {
 
 export const RECTS_DEBOUNCE_MS = 150;
 let flushRects: (() => void) | null = null;
+let stopRects: (() => void) | null = null;
 
 /**
  * `section:rects` {sections, scrollY, viewport:{width,height}, editable}: where every section is, so the dashboard can anchor its floating bar
@@ -250,6 +276,8 @@ export function startSectionRects(): void {
   let last = '';
   const debounced = debounceMax(() => send(), RECTS_DEBOUNCE_MS, MAX_WAIT_MS);
   const send = (): void => {
+    // A late observer or timer can fire after the page (or a test's DOM) is gone.
+    if (typeof document === 'undefined') return;
     const targets = editorTargets();
     if (targets.length === 0) return;
     const sections = collectSectionRects();
@@ -264,11 +292,22 @@ export function startSectionRects(): void {
   send();
   window.addEventListener('resize', soon);
   window.addEventListener('scroll', soon, { passive: true });
-  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(soon).observe(document.documentElement);
-  if (typeof MutationObserver !== 'undefined') new MutationObserver(soon).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
+  const resizer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(soon) : null;
+  resizer?.observe(document.documentElement);
+  const mutations = typeof MutationObserver !== 'undefined' ? new MutationObserver(soon) : null;
+  mutations?.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
+  stopRects = () => {
+    window.removeEventListener('resize', soon);
+    window.removeEventListener('scroll', soon);
+    resizer?.disconnect();
+    mutations?.disconnect();
+    debounced.cancel();
+  };
 }
 
-/** Test seam. */
+/** Test seam: also stops the listeners and observers `startSectionRects` installed. */
 export function resetSectionRects(): void {
+  stopRects?.();
+  stopRects = null;
   flushRects = null;
 }

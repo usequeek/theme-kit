@@ -45,6 +45,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  resetSectionRects();
+  resetPageSize();
   vi.useRealTimers();
   Object.defineProperty(window, 'parent', { configurable: true, value: window });
   window.history.replaceState({}, '', '/');
