@@ -53,12 +53,17 @@ function send(payload: Record<string, unknown>): void {
   for (const origin of editorTargets()) window.parent.postMessage({ source: MESSAGE_SOURCE, ...payload }, origin);
 }
 
+/** The theme-level values a merchant may edit from the page (footer, template page titles): one list, the same one the dashboard checks. */
+export const THEME_FIELD_PATH = /^(?:footer\.(?:heading|tagline|copyright|columns\.\d+\.(?:heading|content))|pages\.(?:shop|collections|blog)\.(?:title|subtitle))$/;
+
 interface Target {
   el: HTMLElement;
   index: number | null;
   path: string;
   kind: string | null;
   editable: boolean;
+  /** `'theme'` for a theme-level value (no section index); absent for a section's own setting. */
+  scope?: 'theme';
 }
 
 /** The marked element under `node`, with the section it sits in. A section drawn from records (no block index) is not editable. */
@@ -69,7 +74,13 @@ export function targetOf(node: EventTarget | null): Target | null {
   if (!path) return null;
   const section = el.closest<HTMLElement>(SECTION);
   const index = section ? Number(section.getAttribute('data-qk-block-index')) : null;
-  return { el, index, path, kind: el.getAttribute('data-queek-kind'), editable: index !== null && Number.isInteger(index) };
+  const kind = el.getAttribute('data-queek-kind');
+  // An unknown scope is a mark this kit does not understand: selectable, never editable.
+  if (el.hasAttribute('data-queek-scope')) {
+    const theme = el.getAttribute('data-queek-scope') === 'theme';
+    return { el, index: null, path, kind, editable: theme && THEME_FIELD_PATH.test(path), ...(theme ? { scope: 'theme' as const } : {}) };
+  }
+  return { el, index, path, kind, editable: index !== null && Number.isInteger(index) };
 }
 
 /** The element's own box in document CSS px (like `section:rects`), so the dashboard can anchor its floating bar below it. */
@@ -97,7 +108,7 @@ function tagHtml(kind: string | null): string {
 }
 
 let label: HTMLElement | null = null;
-let selected: { index: number | null; path: string; last: string; el: HTMLElement | null; tag: HTMLElement | null; kind: string | null } | null = null;
+let selected: { index: number | null; scope?: 'theme'; path: string; last: string; el: HTMLElement | null; tag: HTMLElement | null; kind: string | null } | null = null;
 export const ELEMENT_RECT_DEBOUNCE_MS = 100;
 
 /** The marked element for the selection, found again after a re-render replaced the node. */
@@ -105,7 +116,7 @@ function selectedElement(): HTMLElement | null {
   if (!selected) return null;
   const root = selected.index === null ? document : document.querySelector<HTMLElement>(`[data-qk-block-index="${selected.index}"]`);
   if (!root) return null;
-  return Array.from(root.querySelectorAll<HTMLElement>(FIELD)).find((el) => el.getAttribute('data-queek-field') === selected!.path) ?? null;
+  return Array.from(root.querySelectorAll<HTMLElement>(FIELD)).find((el) => el.getAttribute('data-queek-field') === selected!.path && (el.getAttribute('data-queek-scope') === 'theme') === (selected!.scope === 'theme')) ?? null;
 }
 
 /** `element:rect {index, path, rect}` for the selected element, only when it moved (rect is null when the element is gone). */
@@ -148,7 +159,7 @@ function selectElement(target: Target): void {
   tag.setAttribute('data-qk-selected-tag', '');
   tag.innerHTML = tagHtml(target.kind);
   document.body.appendChild(tag);
-  selected = { index: target.index, path: target.path, last: JSON.stringify(rectOf(el)), el, tag, kind: target.kind };
+  selected = { index: target.index, scope: target.scope, path: target.path, last: JSON.stringify(rectOf(el)), el, tag, kind: target.kind };
   placeSelectedTag();
 }
 
@@ -217,7 +228,7 @@ function commit(): void {
   if (!rich) el.textContent = value;
   // The draft held back while typing is older than what was typed: it is dropped, not shown. The dashboard's next blocks:set carries the new words.
   useEditPreviewStore.getState().setEditingIndex(null, { committed: true });
-  send({ type: 'field:edit', index: target.index, path: target.path, value });
+  send({ type: 'field:edit', index: target.index, path: target.path, value, ...(target.scope ? { scope: target.scope } : {}) });
 }
 
 function cancel(): void {
@@ -321,7 +332,7 @@ export function installElementLayer(): () => void {
       return;
     }
     selectElement(target);
-    send({ type: 'element:click', index: target.index, path: target.path, kind: target.kind, editable: target.editable, rect: rectOf(target.el) });
+    send({ type: 'element:click', index: target.index, path: target.path, kind: target.kind, editable: target.editable, ...(target.scope ? { scope: target.scope } : {}), rect: rectOf(target.el) });
   };
   const onKey = (e: KeyboardEvent): void => {
     if (!editing) {

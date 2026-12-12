@@ -8,6 +8,7 @@ policy. Versions before this file started are in the git tags.
 ### Added
 
 - **Rich text edits in place on the store canvas, formatting kept.** A `richtext` element (a setting printed through `| markdown`, an FAQ answer) now edits after the second click like text does, and commits as markdown in the kit's own grammar (`utils/markdown.tsx` `htmlToMarkdown(root, 'block' | 'inline')`, the inverse of the HTML emitter: paragraphs, line breaks, bold, italic, code, links, lists, headings 1-3, quotes, rules; browser-typed `div`/`b`/`i`/`span`/`&nbsp;` normalise to it). The result is proven by parsing it again: anything that would not come back identical (a table, an image, nested formatting, text the grammar would read as markup, a value over 2000 characters) leaves the element select-only, and an edit that ends up not writable is put back, never cut. Enter starts a paragraph, Ctrl/Cmd+Enter or blur saves, Esc cancels; paste inserts plain text only. Text kinds are unchanged.
+- **Theme-level values edit from the page** (footer heading, tagline, copyright, column headings and content; template page titles and subtitles). A mark carrying `data-queek-scope="theme"` on a whitelisted path (`THEME_FIELD_PATH`) is editable without a section index; `element:click` and `field:edit` carry `scope: "theme"` and `index: null` for it (section marks send no `scope`). A non-whitelisted theme path or an unknown scope is selectable only.
 
 ## 0.6.0-liquid.9 - 2026-12-11 (prerelease, dist-tag `liquid`; builds on the published liquid.8)
 

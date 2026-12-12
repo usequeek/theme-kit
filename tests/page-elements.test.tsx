@@ -10,7 +10,7 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: nav.refresh }) 
 
 import { resetEditorOrigins, setEditorOrigins } from '../editor-origins';
 import { collectSectionRects, contentHeight, resetPageSize, resetSectionRects, RECTS_DEBOUNCE_MS, SIZE_DEBOUNCE_MS, startPageSize, startSectionRects, startWheelForward } from '../page-bridge';
-import { ELEMENT_RECT_DEBOUNCE_MS, clearSelectedElement, installElementLayer, isElementsUrl, kindLabel, sanitiseFieldValue, targetOf } from '../page-elements';
+import { ELEMENT_RECT_DEBOUNCE_MS, clearSelectedElement, installElementLayer, isElementsUrl, kindLabel, sanitiseFieldValue, targetOf, THEME_FIELD_PATH } from '../page-elements';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -670,5 +670,68 @@ describe('rich text editing in place', () => {
     r.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
     expect(posted('field:edit')).toHaveLength(0);
     expect(r.innerHTML).toBe('<p>Short</p>');
+  });
+});
+
+describe('theme-scoped elements (footer, template page titles)', () => {
+  let undo: () => void;
+  const mount = (html: string): void => {
+    document.body.innerHTML = `<footer>${html}</footer>`;
+  };
+  const click = (el: Element): void => {
+    el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+  };
+  const posted = (type: string) => parent.postMessage.mock.calls.filter(([m]) => m.type === type);
+  beforeEach(() => {
+    undo = installElementLayer();
+  });
+  afterEach(() => undo());
+
+  it('a theme heading selects, then edits with no section index; field:edit and element:click carry scope theme', () => {
+    mount('<h3 id="t" data-queek-field="footer.heading" data-queek-kind="heading" data-queek-scope="theme">Shop</h3>');
+    const t = document.getElementById('t')!;
+    click(t);
+    expect(posted('element:click')[0][0]).toMatchObject({ index: null, path: 'footer.heading', scope: 'theme', editable: true });
+    click(t);
+    expect(t.getAttribute('contenteditable')).toMatch(/true|plaintext-only/);
+    t.textContent = 'Visit us';
+    t.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    expect(posted('field:edit')[0][0]).toMatchObject({ type: 'field:edit', scope: 'theme', index: null, path: 'footer.heading', value: 'Visit us' });
+  });
+
+  it('a theme richtext column keeps its markdown', () => {
+    mount('<div id="c" data-queek-field="footer.columns.1.content" data-queek-kind="richtext" data-queek-scope="theme"><p>Open <strong>daily</strong></p></div>');
+    const c = document.getElementById('c')!;
+    click(c);
+    click(c);
+    c.querySelector('strong')!.textContent = 'always';
+    c.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    expect(posted('field:edit')[0][0]).toMatchObject({ scope: 'theme', index: null, path: 'footer.columns.1.content', value: 'Open **always**' });
+  });
+
+  it('a path outside the whitelist, or an unknown scope, stays select-only', () => {
+    mount('<h3 id="a" data-queek-field="footer.secret" data-queek-kind="heading" data-queek-scope="theme">A</h3><h3 id="b" data-queek-field="footer.heading" data-queek-kind="heading" data-queek-scope="shop">B</h3>');
+    for (const id of ['a', 'b']) {
+      const el = document.getElementById(id)!;
+      click(el);
+      click(el);
+      expect(el.hasAttribute('contenteditable')).toBe(false);
+    }
+    const clicks = posted('element:click').map(([m]) => m);
+    expect(clicks.every((m) => m.editable === false)).toBe(true);
+    expect(clicks[0]).toMatchObject({ scope: 'theme' });
+    expect(clicks[clicks.length - 1]).not.toHaveProperty('scope');
+  });
+
+  it('the whitelist', () => {
+    for (const ok of ['footer.heading', 'footer.tagline', 'footer.copyright', 'footer.columns.0.heading', 'footer.columns.12.content', 'pages.shop.title', 'pages.blog.subtitle', 'pages.collections.title']) expect(THEME_FIELD_PATH.test(ok)).toBe(true);
+    for (const no of ['footer', 'footer.columns.x.heading', 'footer.columns.1.links', 'pages.cart.title', 'shop.name', 'footer.heading.x']) expect(THEME_FIELD_PATH.test(no)).toBe(false);
+  });
+
+  it('a section element sends no scope key', () => {
+    document.body.innerHTML = PAGE;
+    const h = document.getElementById('h')!;
+    click(h);
+    expect(posted('element:click')[0][0]).not.toHaveProperty('scope');
   });
 });
