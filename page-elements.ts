@@ -167,9 +167,10 @@ export function clearSelectedElement(): void {
     afterComposition.clear = true;
     return;
   }
-  if (selected?.el) selected.el.style.outline = selected.el.dataset.qkSelWas ?? '';
+  const el = selected?.el;
   selected?.tag?.remove();
   selected = null;
+  releaseOutline(el);
   rectDebounce.cancel();
 }
 
@@ -178,8 +179,7 @@ function selectElement(target: Target): void {
   clearSelectedElement();
   hideLabel();
   const el = target.el;
-  el.dataset.qkSelWas = el.style.outline;
-  el.style.outline = OUTLINE;
+  setOutline(el);
   const tag = document.createElement('div');
   tag.setAttribute('data-qk-selected-tag', '');
   tag.innerHTML = tagHtml(target.kind);
@@ -195,9 +195,10 @@ function placeSelectedTag(): void {
   if (!el) return;
   // A re-render replaced the node: the new one wears the outline.
   if (el !== selected.el) {
-    el.dataset.qkSelWas = el.style.outline;
-    el.style.outline = OUTLINE;
+    const old = selected.el;
     selected.el = el;
+    setOutline(el);
+    releaseOutline(old);
   }
   const box = rectOf(el);
   selected.tag.style.cssText = `position:absolute;left:${Math.max(0, box.left)}px;top:${Math.max(0, box.top - 20)}px;${TAG_STYLE}`;
@@ -213,19 +214,34 @@ const SECTION_LABEL_CSS = `.qk-editable-block::after, .qk-editable-block[data-qk
 let outlined: HTMLElement | null = null;
 let editing: { el: HTMLElement; before: string; nodes: Node[]; target: Target; rich: boolean; inline: boolean } | null = null;
 
+/**
+ * The hover and the selection draw the same outline, so an element keeps ONE copy of its own outline while either is on
+ * it, and gets it back only when neither is (a re-render can put the hover on the selected element's new node first).
+ */
+function setOutline(el: HTMLElement): void {
+  if (el.dataset.qkOutline === undefined) el.dataset.qkOutline = el.style.outline;
+  el.style.outline = OUTLINE;
+}
+
+function releaseOutline(el: HTMLElement | null | undefined): void {
+  if (!el || el === outlined || el === selected?.el || el.dataset.qkOutline === undefined) return;
+  el.style.outline = el.dataset.qkOutline;
+  delete el.dataset.qkOutline;
+}
+
 function hideLabel(): void {
   label?.remove();
   label = null;
-  if (outlined) outlined.style.outline = outlined.dataset.qkWas ?? '';
+  const was = outlined;
   outlined = null;
+  releaseOutline(was);
 }
 
 function showLabel(target: Target): void {
   if (outlined === target.el) return;
   hideLabel();
   outlined = target.el;
-  target.el.dataset.qkWas = target.el.style.outline;
-  target.el.style.outline = OUTLINE;
+  setOutline(target.el);
   label = document.createElement('div');
   label.setAttribute('data-qk-element-label', '');
   const rect = target.el.getBoundingClientRect();

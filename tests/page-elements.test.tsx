@@ -216,6 +216,39 @@ describe('element hover, select and plain-text editing', () => {
     expect(p.style.outline).toBe('');
   });
 
+  it('one outline per element whatever crosses: a selected node a re-render replaced, hovered before the layer finds it again, keeps its outline while selected and loses it once another element is selected', async () => {
+    const h = document.getElementById('h')!;
+    const p = document.getElementById('p')!;
+    click(h);
+    // The draft re-renders the section: the selected heading is a new node (the layer finds it again on its debounced pass).
+    const fresh = h.cloneNode(true) as HTMLElement;
+    fresh.style.outline = '';
+    h.replaceWith(fresh);
+    // The pointer reaches the new node first: it is not the selected node yet, so it gets the hover outline.
+    fresh.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    await vi.advanceTimersByTimeAsync(ELEMENT_RECT_DEBOUNCE_MS + 50);
+    // The pointer leaves for the page: the heading is still the selection, so it keeps its outline.
+    document.body.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    expect(fresh.style.outline).toBe('1.5px solid #3b82f6');
+    // Another element is selected: the heading's outline goes, for good (no stale blue box left behind).
+    click(p);
+    expect(p.style.outline).toBe('1.5px solid #3b82f6');
+    expect(fresh.style.outline).toBe('');
+    document.body.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    expect(fresh.style.outline).toBe('');
+  });
+
+  it('an element\'s own outline comes back after hover and selection, in any order', () => {
+    const h = document.getElementById('h')!;
+    h.style.outline = '2px dashed red';
+    h.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    click(h);
+    document.body.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    expect(h.style.outline).toBe('1.5px solid #3b82f6');
+    click(document.querySelector('main')!);
+    expect(h.style.outline).toBe('2px dashed red');
+  });
+
   it('while editing, the highlight is the system one, never the theme\'s accent', () => {
     expect(document.querySelector('style[data-qk-element-style]')?.textContent).toMatch(/\[contenteditable\][^}]*::selection[^}]*#b4d5fe[^}]*color: inherit/);
   });
