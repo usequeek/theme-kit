@@ -8,8 +8,8 @@ import { useRouter } from 'next/navigation';
 import { rasterise } from './capture-adapter';
 import { applyCanvasMode, isCanvasUrl } from './canvas-mode';
 import { editorTargets, setEditorOrigins } from './editor-origins';
-import { forwardKey, handlePageMessage, startPageSize, startSectionRects, startWheelForward } from './page-bridge';
-import { clearSelectedElement, installElementLayer, isElementsUrl } from './page-elements';
+import { forwardKey, handlePageMessage, startEventTiming, startPageSize, startSectionRects, startWheelForward } from './page-bridge';
+import { clearSelectedElement, installElementLayer, isElementsUrl, isTouchUrl } from './page-elements';
 import { applySectionPreview, applySettingPreview, clearSectionPreview } from './page-preview';
 import { isEditorOrigin } from './editor-origins';
 import { waitForSectionSettled } from './page-capture';
@@ -90,6 +90,30 @@ function postBlockMessage(payload: Record<string, unknown>): void {
   window.parent.postMessage({ source: MESSAGE_SOURCE, ...payload }, '*');
 }
 
+/**
+ * `block:click` or `region:click` for a click inside a section or region wrapper (the innermost one, as each wrapper stops the click):
+ * one message for the wrapper's own handler and for the element layer, which stops a click on a marked element before any handler.
+ */
+function postWrapperClick(wrapper: Element, target: EventTarget | null): void {
+  const index = wrapper.getAttribute('data-qk-block-index');
+  if (index !== null) {
+    postBlockMessage({ type: 'block:click', index: Number(index), blockType: wrapper.getAttribute('data-qk-block-type') ?? '', variant: wrapper.getAttribute('data-qk-block-variant') ?? undefined });
+    return;
+  }
+  const region = wrapper.getAttribute('data-qk-region') ?? '';
+  // The announcement bar lives inside the header region; every theme marks its container with a `*-announcement` class, so a click
+  // there deep-links straight to the Announcement editor. The `:not` excludes the `*-nav--has-announcement` modifier the <header>
+  // itself carries when the bar is enabled — otherwise plain nav clicks would match too.
+  const announcement = region === 'header' && (target as HTMLElement | null)?.closest?.('[class*="announcement"]:not([class*="has-announcement"])');
+  postBlockMessage({ type: 'region:click', region: announcement ? 'announcement' : region });
+}
+
+/** The element layer's hand-off: the wrapper around a stopped click on a marked element. */
+function postSectionClickAt(node: Element): void {
+  const wrapper = node.closest('[data-qk-block-index], [data-qk-region]');
+  if (wrapper) postWrapperClick(wrapper, node);
+}
+
 let parentListenerInstalled = false;
 function ensureParentListener(): void {
   if (parentListenerInstalled || typeof window === 'undefined') return;
@@ -132,11 +156,13 @@ function pageStatus(): number | null {
 
 /**
  * `ready`, once per page load, whichever of the page's pieces gets here first (a section's overlay, or the bridge on a page with
- * no sections). `canvas` tells the board this frame is in canvas mode and `protocol` that it understands the `page:*` messages.
+ * no sections). `canvas` tells the board this frame is in canvas mode and `protocol` that it understands the `page:*` messages;
+ * `touch: true` only in touch mode (`touch=1`).
  */
 function announceReady(): void {
   if (readyAnnounced || typeof window === 'undefined') return;
-  const payload = { type: 'ready', canvas: isCanvasUrl(), protocol: 1, status: pageStatus() };
+  // `touch` tells the phone canvas this kit has touch mode (an older kit's frame stays read-only there).
+  const payload = { type: 'ready', canvas: isCanvasUrl(), protocol: 1, status: pageStatus(), ...(isTouchUrl() ? { touch: true } : {}) };
   // The mobile app's WebView (`host=native`) has no origin list and keeps `'*'`; every web embed names the editor.
   if (new URLSearchParams(location.search).get('host') === 'native') {
     readyAnnounced = true;
@@ -208,7 +234,7 @@ export function ActiveBlock({
       className="qk-editable-block"
       onClick={(e) => {
         e.stopPropagation();
-        postBlockMessage({ type: 'block:click', index, blockType: type, variant });
+        postWrapperClick(e.currentTarget, e.target);
       }}
     >
       {children}
@@ -304,19 +330,7 @@ export function ActiveRegion({
       className="qk-editable-region"
       onClick={(e) => {
         e.stopPropagation();
-        // The announcement bar lives inside the header region; every theme marks
-        // its container with a `*-announcement` class, so a click there
-        // deep-links straight to the Announcement editor. The `:not` excludes
-        // the `*-nav--has-announcement` modifier the <header> itself carries
-        // when the bar is enabled — otherwise plain nav clicks would match too.
-        const target =
-          region === 'header' &&
-          (e.target as HTMLElement | null)?.closest?.(
-            '[class*="announcement"]:not([class*="has-announcement"])',
-          )
-            ? 'announcement'
-            : region;
-        postBlockMessage({ type: 'region:click', region: target });
+        postWrapperClick(e.currentTarget, e.target);
       }}
     >
       {children}
@@ -334,10 +348,16 @@ export function ActiveBridge({ editorOrigins }: { editorOrigins?: readonly strin
     // no sections has no overlay to send `ready`, and the page's size goes to the listed editor page only).
     setEditorOrigins(origins ? origins.split('|') : undefined);
     announceReady();
-    startPageSize({ content: isElementsUrl() });
-    startSectionRects();
-    const undoElements = isElementsUrl() ? installElementLayer() : undefined;
-    const undoWheel = isElementsUrl() ? startWheelForward() : undefined;
+    // Touch mode (the phone canvas): the frame is the screen and scrolls itself, so nothing about its size, its sections' boxes or the
+    // wheel goes up; the dashboard hears what a tap did, and how long it took (Event Timing, for INP).
+    const touch = isTouchUrl();
+    if (!touch) {
+      startPageSize({ content: isElementsUrl() });
+      startSectionRects();
+    }
+    const undoElements = isElementsUrl() ? installElementLayer({ touch, onSectionClick: postSectionClickAt }) : undefined;
+    const undoWheel = !touch && isElementsUrl() ? startWheelForward() : undefined;
+    const undoTiming = touch ? startEventTiming() : undefined;
     const undoCanvas = isCanvasUrl() ? applyCanvasMode() : undefined;
 
     // Suppress in-iframe navigation while editing — clicks on links and
@@ -376,6 +396,7 @@ export function ActiveBridge({ editorOrigins }: { editorOrigins?: readonly strin
       undoCanvas?.();
       undoElements?.();
       undoWheel?.();
+      undoTiming?.();
       document.removeEventListener('click', onClick, true);
       document.removeEventListener('submit', onSubmit, true);
       document.removeEventListener('keydown', forwardKey);

@@ -9,8 +9,8 @@ const nav = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: nav.refresh }) }));
 
 import { resetEditorOrigins, setEditorOrigins } from '../editor-origins';
-import { collectSectionRects, contentHeight, resetPageSize, resetSectionRects, RECTS_DEBOUNCE_MS, SIZE_DEBOUNCE_MS, startPageSize, startSectionRects, startWheelForward } from '../page-bridge';
-import { ELEMENT_RECT_DEBOUNCE_MS, clearSelectedElement, installElementLayer, isElementsUrl, kindLabel, sanitiseFieldValue, targetOf, THEME_FIELD_PATH } from '../page-elements';
+import { collectSectionRects, contentHeight, EVENT_TIMING_FLUSH_MS, EVENT_TIMING_MAX_EVENTS, EVENT_TIMING_THRESHOLD_MS, resetPageSize, resetSectionRects, RECTS_DEBOUNCE_MS, SIZE_DEBOUNCE_MS, startEventTiming, startPageSize, startSectionRects, startWheelForward } from '../page-bridge';
+import { ELEMENT_RECT_DEBOUNCE_MS, clearSelectedElement, installElementLayer, isElementsUrl, isTouchUrl, kindLabel, sanitiseFieldValue, targetOf, THEME_FIELD_PATH } from '../page-elements';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -901,4 +901,374 @@ describe('rich text: inline mode, drop, refusal feedback, stale-target guard', (
     c.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
     expect(posted('field:refused')[0][0]).toMatchObject({ scope: 'theme', index: null, path: 'footer.tagline', reason: 'unsupported' });
   });
+});
+
+describe('a click on a marked element stops at the element layer (linked and slider elements never navigate)', () => {
+  // A Liquid theme's one delegated listener (glow assets/theme.js → gallery.js): it navigates a slider stage's link on any click
+  // inside the stage and never checks defaultPrevented, so the kit's preventDefault alone left the frame free to navigate.
+  const LINKED = `<main><div data-qk-block-index="0" data-qk-block-type="gallery"><div class="stage" role="link"><h1 id="s" data-queek-field="images.0.title" data-queek-kind="heading">Slide title</h1></div></div>
+<div data-qk-block-index="1" data-qk-block-type="content" data-qk-block-variant="split"><a href="/collections"><h2 id="l" data-queek-field="cta" data-queek-kind="heading">Linked heading</h2></a></div></main>
+<footer data-qk-region="footer"><h3 id="f" data-queek-field="footer.heading" data-queek-kind="heading" data-queek-scope="theme">Shop</h3></footer>`;
+  const click = (el: Element): MouseEvent => {
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 });
+    el.dispatchEvent(event);
+    return event;
+  };
+  const posted = (type: string) => parent.postMessage.mock.calls.filter(([m]) => m.type === type);
+  let undo: () => void;
+  let theme: ReturnType<typeof vi.fn>;
+  beforeEach(() => {
+    document.body.innerHTML = LINKED;
+    theme = vi.fn();
+  });
+  afterEach(() => {
+    undo?.();
+    document.removeEventListener('click', theme);
+  });
+
+  for (const touch of [false, true]) {
+    it(`select, start editing and a click inside the edited element: default prevented, no theme handler runs${touch ? ' (touch)' : ''}`, () => {
+      const sectionClick = vi.fn();
+      undo = installElementLayer({ touch, onSectionClick: sectionClick });
+      document.addEventListener('click', theme);
+      for (const id of ['s', 'l']) {
+        const el = document.getElementById(id)!;
+        const events = [click(el), click(el), click(el)];
+        expect(el.getAttribute('contenteditable')).toMatch(/true|plaintext-only/);
+        expect(events.map((e) => e.defaultPrevented)).toEqual([true, true, true]);
+        el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      }
+      expect(theme).not.toHaveBeenCalled();
+      // The section click the stopped wrapper would have sent is handed over once per click, with the node clicked.
+      expect(sectionClick).toHaveBeenCalledTimes(6);
+      expect(sectionClick.mock.calls[0][0]).toBe(document.getElementById('s'));
+    });
+  }
+
+  it('element:click is posted exactly once per click, before the section click (touch and desktop)', () => {
+    for (const touch of [false, true]) {
+      parent.postMessage.mockClear();
+      const order: string[] = [];
+      undo = installElementLayer({ touch, onSectionClick: () => order.push('section') });
+      parent.postMessage.mockImplementation((m: { type: string }) => order.push(m.type));
+      click(document.getElementById('s')!);
+      expect(posted('element:click')).toHaveLength(1);
+      expect(order).toEqual(['element:click', 'section']);
+      undo();
+      clearSelectedElement();
+    }
+    parent.postMessage.mockReset();
+  });
+
+  it('a click off any marked element is left alone (the theme and the section wrapper still get it)', () => {
+    const sectionClick = vi.fn();
+    undo = installElementLayer({ onSectionClick: sectionClick });
+    document.addEventListener('click', theme);
+    const event = click(document.querySelector('.stage')!);
+    expect(event.defaultPrevented).toBe(false);
+    expect(theme).toHaveBeenCalledTimes(1);
+    expect(sectionClick).not.toHaveBeenCalled();
+  });
+
+  it('through the bridge: the stopped click still sends the block:click / region:click the wrapper would have, once, after element:click', async () => {
+    vi.useRealTimers();
+    vi.resetModules();
+    window.history.replaceState({}, '', '/?edit=1&elements=1');
+    const { ActiveBridge, ActiveBlock } = await import('../edit-mode-active');
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    await act(async () => root.render(<><ActiveBridge editorOrigins={[DASHBOARD]} /><ActiveBlock index={4} type="hero" variant="wide"><p id="np">plain</p><h2 id="mk" data-queek-field="title" data-queek-kind="heading">Marked</h2></ActiveBlock></>));
+    document.addEventListener('click', theme);
+    parent.postMessage.mockClear();
+    const types = () => parent.postMessage.mock.calls.map(([m]) => m.type).filter((t) => t !== 'section:rects' && t !== 'page:size' && t !== 'element:rect');
+    try {
+      click(document.getElementById('l')!);
+      expect(types()).toEqual(['element:click', 'block:click']);
+      expect(posted('block:click')[0]).toEqual([{ source: 'queek-storefront', type: 'block:click', index: 1, blockType: 'content', variant: 'split' }, '*']);
+      parent.postMessage.mockClear();
+      click(document.getElementById('s')!);
+      expect(posted('block:click')[0][0]).toEqual({ source: 'queek-storefront', type: 'block:click', index: 0, blockType: 'gallery', variant: undefined });
+      parent.postMessage.mockClear();
+      click(document.getElementById('f')!);
+      expect(types()).toEqual(['element:click', 'region:click']);
+      expect(posted('region:click')[0]).toEqual([{ source: 'queek-storefront', type: 'region:click', region: 'footer' }, '*']);
+
+      // A marked element inside a React ActiveBlock: one block:click (the layer's), the React handler never also runs.
+      parent.postMessage.mockClear();
+      click(document.getElementById('mk')!);
+      expect(posted('block:click')).toEqual([[{ source: 'queek-storefront', type: 'block:click', index: 4, blockType: 'hero', variant: 'wide' }, '*']]);
+      // An unmarked spot of the same section: React's own handler, the same payload as always.
+      parent.postMessage.mockClear();
+      click(document.getElementById('np')!);
+      expect(posted('block:click')).toEqual([[{ source: 'queek-storefront', type: 'block:click', index: 4, blockType: 'hero', variant: 'wide' }, '*']]);
+      expect(theme).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+});
+
+describe('IME composition (Gboard, iOS, CJK): the kit never commits or touches the DOM mid-word', () => {
+  const posted = (type: string) => parent.postMessage.mock.calls.filter(([m]) => m.type === type);
+  const click = (el: Element): void => {
+    el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+  };
+  const key = (el: Element, init: KeyboardEventInit): KeyboardEvent => {
+    const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init });
+    el.dispatchEvent(event);
+    return event;
+  };
+  let undo: () => void;
+  afterEach(() => undo?.());
+
+  for (const touch of [false, true]) {
+    it(`Enter while composing (isComposing, or keyCode 229) is the IME's, not a commit${touch ? ' (touch)' : ''}`, () => {
+      undo = installElementLayer({ touch });
+      const h = document.getElementById('h')!;
+      click(h);
+      click(h);
+      h.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+      h.textContent = 'Nihao';
+      expect(key(h, { key: 'Enter', isComposing: true }).defaultPrevented).toBe(false);
+      expect(key(h, { key: 'Enter', keyCode: 229 } as KeyboardEventInit).defaultPrevented).toBe(false);
+      expect(key(h, { key: 'Escape', isComposing: true }).defaultPrevented).toBe(false);
+      expect(h.getAttribute('contenteditable')).toMatch(/true|plaintext-only/);
+      expect(posted('field:edit')).toHaveLength(0);
+      h.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+      // Safari sends the Enter that ends a composition after compositionend, still with keyCode 229.
+      key(h, { key: 'Enter', keyCode: 229 } as KeyboardEventInit);
+      expect(posted('field:edit')).toHaveLength(0);
+      expect(key(h, { key: 'Enter' }).defaultPrevented).toBe(true);
+      expect(posted('field:edit')[0][0]).toMatchObject({ path: 'images.0.title', value: 'Nihao' });
+    });
+  }
+
+  it('no DOM mutation by the kit between compositionstart and compositionend: a blur, a deselect and a layout change wait for the word', () => {
+    vi.useFakeTimers();
+    undo = installElementLayer();
+    const h = document.getElementById('h')!;
+    click(h);
+    click(h);
+    h.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+    h.textContent = 'Typed';
+    const watcher = new MutationObserver(() => undefined);
+    watcher.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+    clearSelectedElement();
+    window.dispatchEvent(new Event('resize'));
+    window.dispatchEvent(new Event('scroll'));
+    vi.advanceTimersByTime(ELEMENT_RECT_DEBOUNCE_MS * 20);
+    h.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    expect(watcher.takeRecords()).toEqual([]);
+    expect(posted('field:edit')).toHaveLength(0);
+    // The word ends: the blur's commit and the deselect run now.
+    h.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+    expect(posted('field:edit')[0][0]).toMatchObject({ value: 'Typed' });
+    expect(h.hasAttribute('contenteditable')).toBe(false);
+    expect(h.style.outline).toBe('');
+    expect(document.querySelector('[data-qk-selected-tag]')).toBeNull();
+    vi.advanceTimersByTime(10);
+    expect(posted('field:edit')).toHaveLength(1);
+    watcher.disconnect();
+  });
+
+  it('an IME that sends no compositionend after the blur still gets its commit, on the next turn', () => {
+    vi.useFakeTimers();
+    undo = installElementLayer({ touch: true });
+    const p = document.getElementById('p')!;
+    click(p);
+    click(p);
+    p.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+    p.textContent = 'Kept';
+    p.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    expect(posted('field:edit')).toHaveLength(0);
+    vi.advanceTimersByTime(1);
+    expect(posted('field:edit')[0][0]).toMatchObject({ path: 'markdown', value: 'Kept' });
+  });
+
+  it('a composition outside the element being edited (a shopper field) defers nothing', () => {
+    undo = installElementLayer();
+    const h = document.getElementById('h')!;
+    click(h);
+    document.querySelector('main')!.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+    clearSelectedElement();
+    expect(h.style.outline).toBe('');
+  });
+});
+
+describe('touch=1 (the phone canvas frame): the frame scrolls itself, nothing streams', () => {
+  const posted = (type: string) => parent.postMessage.mock.calls.filter(([m]) => m.type === type);
+  const mountBridge = async (search: string) => {
+    vi.useRealTimers();
+    vi.resetModules();
+    window.history.replaceState({}, '', `/${search}`);
+    const { ActiveBridge } = await import('../edit-mode-active');
+    const root = createRoot(document.createElement('div'));
+    await act(async () => root.render(<ActiveBridge editorOrigins={[DASHBOARD]} />));
+    return root;
+  };
+  const styleText = () => document.querySelector('style[data-qk-element-style]')?.textContent ?? '';
+  const wheel = (): WheelEvent => {
+    const event = new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 40 });
+    document.body.dispatchEvent(event);
+    return event;
+  };
+
+  it('isTouchUrl only alongside edit=1&elements=1', () => {
+    expect(isTouchUrl('?edit=1&elements=1&touch=1')).toBe(true);
+    expect(isTouchUrl('?edit=1&touch=1')).toBe(false);
+    expect(isTouchUrl('?elements=1&touch=1')).toBe(false);
+    expect(isTouchUrl('?edit=1&elements=1')).toBe(false);
+  });
+
+  it('ready says touch:true; no page:size, section:rects, wheel, hover label or element:rect; no overflow lock; double-tap zoom off', async () => {
+    const root = await mountBridge('?edit=1&elements=1&touch=1');
+    try {
+      expect(posted('ready')).toEqual([[{ source: 'queek-storefront', type: 'ready', canvas: false, protocol: 1, status: null, touch: true }, DASHBOARD]]);
+      expect(posted('page:size')).toHaveLength(0);
+      expect(posted('section:rects')).toHaveLength(0);
+      expect(styleText()).not.toContain('overflow');
+      expect(styleText()).toContain('touch-action: manipulation');
+      expect(styleText()).toContain('.qk-editable-block::after');
+      const w = wheel();
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      expect(w.defaultPrevented).toBe(false);
+      expect(posted('wheel')).toHaveLength(0);
+      const h = document.getElementById('h')!;
+      h.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+      expect(document.querySelector('[data-qk-element-label]')).toBeNull();
+      let top = 100;
+      h.getBoundingClientRect = () => rectOf(top, 40);
+      h.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      expect(posted('element:click')).toHaveLength(1);
+      expect(document.querySelector('[data-qk-selected-tag]')?.textContent).toBe('Heading');
+      top = 600;
+      window.dispatchEvent(new Event('scroll'));
+      window.dispatchEvent(new Event('resize'));
+      await new Promise((resolve) => setTimeout(resolve, ELEMENT_RECT_DEBOUNCE_MS * 3));
+      expect(posted('element:rect')).toHaveLength(0);
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
+  it('without touch=1 the live frame is unchanged: ready has no touch key, size, rects, wheel, label and the overflow lock all run', async () => {
+    const root = await mountBridge('?edit=1&elements=1');
+    try {
+      expect(posted('ready')).toEqual([[{ source: 'queek-storefront', type: 'ready', canvas: false, protocol: 1, status: null }, DASHBOARD]]);
+      expect(posted('page:size')).toHaveLength(1);
+      expect(posted('section:rects')).toHaveLength(1);
+      expect(styleText()).toContain('html, body { overflow: hidden !important; }');
+      expect(styleText()).not.toContain('touch-action');
+      expect(wheel().defaultPrevented).toBe(true);
+      document.getElementById('h')!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+      expect(document.querySelector('[data-qk-element-label]')?.textContent).toBe('Heading');
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+});
+
+describe('perf:event — in-frame Event Timing for INP, touch mode only', () => {
+  type Entry = { name: string; duration: number; interactionId: number };
+  let observers: Array<{ callback: (list: { getEntries: () => Entry[] }) => void; options?: unknown; disconnected: boolean }>;
+  const emit = (entries: Entry[]): void => observers.forEach((o) => !o.disconnected && o.callback({ getEntries: () => entries }));
+  const sent = () => parent.postMessage.mock.calls.filter(([m]) => m.type === 'perf:event');
+  beforeEach(() => {
+    observers = [];
+    class FakeObserver {
+      static supportedEntryTypes = ['event', 'navigation'];
+      private record: (typeof observers)[number];
+      constructor(callback: (list: { getEntries: () => Entry[] }) => void) {
+        this.record = { callback, disconnected: false };
+        observers.push(this.record);
+      }
+      observe(options: unknown): void {
+        this.record.options = options;
+      }
+      disconnect(): void {
+        this.record.disconnected = true;
+      }
+    }
+    vi.stubGlobal('PerformanceObserver', FakeObserver);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('one message per second at most, the longest entry per interaction, taps and keys only, to the listed origin', () => {
+    const stop = startEventTiming();
+    expect(observers[0].options).toMatchObject({ type: 'event', durationThreshold: EVENT_TIMING_THRESHOLD_MS });
+    emit([
+      { name: 'pointerdown', duration: 24, interactionId: 7 },
+      { name: 'click', duration: 96, interactionId: 7 },
+      { name: 'pointerup', duration: 40, interactionId: 7 },
+      { name: 'mouseover', duration: 64, interactionId: 0 },
+    ]);
+    emit([{ name: 'keydown', duration: 32, interactionId: 9 }]);
+    expect(sent()).toHaveLength(0);
+    vi.advanceTimersByTime(EVENT_TIMING_FLUSH_MS);
+    expect(sent()).toEqual([[{ source: 'queek-storefront', type: 'perf:event', events: [{ name: 'click', duration: 96, interactionId: 7 }, { name: 'keydown', duration: 32, interactionId: 9 }] }, DASHBOARD]]);
+    vi.advanceTimersByTime(EVENT_TIMING_FLUSH_MS * 5);
+    expect(sent()).toHaveLength(1);
+    // A burst of interactions is capped per message.
+    emit(Array.from({ length: EVENT_TIMING_MAX_EVENTS + 15 }, (_, i) => ({ name: 'click', duration: 20, interactionId: 100 + i })));
+    vi.advanceTimersByTime(EVENT_TIMING_FLUSH_MS);
+    expect(sent()[1][0].events).toHaveLength(EVENT_TIMING_MAX_EVENTS);
+    stop();
+    expect(observers[0].disconnected).toBe(true);
+    emit([{ name: 'click', duration: 50, interactionId: 500 }]);
+    vi.advanceTimersByTime(EVENT_TIMING_FLUSH_MS);
+    expect(sent()).toHaveLength(2);
+  });
+
+  it('a browser without Event Timing, or no listed origin: nothing observed, nothing sent', () => {
+    vi.stubGlobal('PerformanceObserver', class { static supportedEntryTypes = ['navigation']; });
+    startEventTiming()();
+    expect(observers).toHaveLength(0);
+    resetEditorOrigins();
+    vi.unstubAllGlobals();
+    observers = [];
+  });
+
+  it('the bridge starts it on touch=1 only', async () => {
+    vi.useRealTimers();
+    for (const [search, expected] of [['?edit=1&elements=1&touch=1', 1], ['?edit=1&elements=1', 0], ['?edit=1', 0]] as const) {
+      observers = [];
+      vi.resetModules();
+      window.history.replaceState({}, '', `/${search}`);
+      const { ActiveBridge } = await import('../edit-mode-active');
+      const root = createRoot(document.createElement('div'));
+      await act(async () => root.render(<ActiveBridge editorOrigins={[DASHBOARD]} />));
+      expect(observers.filter((o) => (o.options as { type?: string } | undefined)?.type === 'event')).toHaveLength(expected);
+      await act(async () => root.unmount());
+      expect(observers.every((o) => o.disconnected)).toBe(true);
+    }
+  });
+});
+
+describe('formatting the kit cannot keep (the iOS B/I/U callout\'s underline) is refused, the draft untouched', () => {
+  const posted = (type: string) => parent.postMessage.mock.calls.filter(([m]) => m.type === type);
+  const click = (el: Element): void => {
+    el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+  };
+  let undo: () => void;
+  afterEach(() => undo?.());
+
+  for (const touch of [false, true]) {
+    it(`an underlined word: field:refused (unsupported), the words put back, no field:edit${touch ? ' (touch)' : ''}`, () => {
+      undo = installElementLayer({ touch });
+      document.body.innerHTML = '<main><div data-qk-block-index="0" data-qk-block-type="content"><div id="r" data-queek-field="body" data-queek-kind="richtext"><p>Fresh <strong>bread</strong> daily</p></div></div></main>';
+      const r = document.getElementById('r')!;
+      click(r);
+      click(r);
+      // What the callout's U does to the selection (execCommand underline): a <u> the markdown grammar has no form for.
+      const p = r.querySelector('p')!;
+      p.innerHTML = 'Fresh <strong>bread</strong> <u>daily</u>';
+      r.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+      expect(posted('field:refused')).toHaveLength(1);
+      expect(posted('field:refused')[0][0]).toMatchObject({ type: 'field:refused', index: 0, path: 'body', reason: 'unsupported' });
+      expect(posted('field:edit')).toHaveLength(0);
+      expect(r.innerHTML).toBe('<p>Fresh <strong>bread</strong> daily</p>');
+      expect(r.hasAttribute('contenteditable')).toBe(false);
+    });
+  }
 });

@@ -311,3 +311,46 @@ export function resetSectionRects(): void {
   stopRects = null;
   flushRects = null;
 }
+
+/** Event Timing entries at or over this long are observed (the API's floor; INP counts nothing shorter). */
+export const EVENT_TIMING_THRESHOLD_MS = 16;
+/** At most one `perf:event` per this long, and only after an interaction: nothing while the merchant does nothing. */
+export const EVENT_TIMING_FLUSH_MS = 1000;
+/** Interactions per message; a burst beyond it inside one window is dropped (INP needs the slow ones, not every one). */
+export const EVENT_TIMING_MAX_EVENTS = 20;
+
+/**
+ * Touch mode: INP measured where the taps land. The dashboard's own INP never sees an interaction inside this frame, so the frame reports
+ * its Event Timing entries for taps and keys (`interactionId` > 0) as `perf:event {events: [{name, duration, interactionId}]}`: the longest
+ * entry per interaction, at most EVENT_TIMING_MAX_EVENTS per message, at most one message per EVENT_TIMING_FLUSH_MS, to the listed editor
+ * origin only. Nothing where the browser has no Event Timing (Safari). Returns the undo.
+ */
+export function startEventTiming(): () => void {
+  if (typeof window === 'undefined' || window.parent === window || typeof PerformanceObserver === 'undefined' || !PerformanceObserver.supportedEntryTypes?.includes('event')) return () => undefined;
+  const pending = new Map<number, { name: string; duration: number }>();
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const flush = (): void => {
+    timer = null;
+    const events = Array.from(pending, ([interactionId, entry]) => ({ name: entry.name, duration: entry.duration, interactionId }));
+    pending.clear();
+    if (events.length === 0) return;
+    for (const origin of editorTargets()) post(window.parent, origin, { type: 'perf:event', events });
+  };
+  const observer = new PerformanceObserver((list) => {
+    for (const entry of list.getEntries() as Array<PerformanceEntry & { interactionId?: number }>) {
+      const id = entry.interactionId ?? 0;
+      if (id === 0) continue;
+      const seen = pending.get(id);
+      if (seen ? entry.duration <= seen.duration : pending.size >= EVENT_TIMING_MAX_EVENTS) continue;
+      pending.set(id, { name: entry.name, duration: Math.round(entry.duration) });
+    }
+    if (pending.size > 0 && timer === null) timer = setTimeout(flush, EVENT_TIMING_FLUSH_MS);
+  });
+  observer.observe({ type: 'event', durationThreshold: EVENT_TIMING_THRESHOLD_MS } as PerformanceObserverInit);
+  return () => {
+    observer.disconnect();
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+    pending.clear();
+  };
+}

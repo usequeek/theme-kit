@@ -24,6 +24,11 @@ export function isElementsUrl(search: string = typeof window === 'undefined' ? '
   return query.get('edit') === '1' && query.get('elements') === '1';
 }
 
+/** `touch=1` alongside `edit=1&elements=1`: the phone canvas frame (no hover, no streams, the frame scrolls itself). */
+export function isTouchUrl(search: string = typeof window === 'undefined' ? '' : window.location.search): boolean {
+  return isElementsUrl(search) && new URLSearchParams(search).get('touch') === '1';
+}
+
 export function kindLabel(kind: string | null): string {
   return (kind && KIND_LABELS[kind]) || 'Element';
 }
@@ -121,6 +126,11 @@ function tagHtml(kind: string | null): string {
 let label: HTMLElement | null = null;
 let selected: { index: number | null; scope?: 'theme'; path: string; last: string; el: HTMLElement | null; tag: HTMLElement | null; kind: string | null } | null = null;
 export const ELEMENT_RECT_DEBOUNCE_MS = 100;
+/** The phone canvas frame (`touch=1`), set by `installElementLayer`. */
+let touch = false;
+/** An IME is composing a word (Gboard, iOS, CJK): the kit changes nothing in the DOM until it ends; what came up meanwhile runs then. */
+let composing = false;
+const afterComposition = { commit: false, clear: false };
 
 /** The marked element for the selection, found again after a re-render replaced the node. */
 function selectedElement(): HTMLElement | null {
@@ -130,9 +140,9 @@ function selectedElement(): HTMLElement | null {
   return Array.from(root.querySelectorAll<HTMLElement>(FIELD)).find((el) => el.getAttribute('data-queek-field') === selected!.path && (el.getAttribute('data-queek-scope') === 'theme') === (selected!.scope === 'theme')) ?? null;
 }
 
-/** `element:rect {index, path, rect}` for the selected element, only when it moved (rect is null when the element is gone). */
+/** `element:rect {index, path, rect}` for the selected element, only when it moved (rect is null when the element is gone). Never in touch mode. */
 function sendSelectedRect(force = false): void {
-  if (!selected) return;
+  if (!selected || touch) return;
   const el = selectedElement();
   const rect = el ? rectOf(el) : null;
   const key = JSON.stringify(rect);
@@ -147,12 +157,16 @@ const rectDebounce = debounceMax(() => {
 }, ELEMENT_RECT_DEBOUNCE_MS, MAX_WAIT_MS);
 
 function soonRect(): void {
-  if (!selected) return;
+  if (!selected || composing) return;
   rectDebounce.call();
 }
 
-/** The dashboard let go of the element (`element:deselect`), or another thing was selected. */
+/** The dashboard let go of the element (`element:deselect`), or another thing was selected. Mid-composition it waits for the word. */
 export function clearSelectedElement(): void {
+  if (composing) {
+    afterComposition.clear = true;
+    return;
+  }
   if (selected?.el) selected.el.style.outline = selected.el.dataset.qkSelWas ?? '';
   selected?.tag?.remove();
   selected = null;
@@ -190,8 +204,10 @@ function placeSelectedTag(): void {
 }
 
 // The live frame is as tall as its page and the camera pans it: the frame's own document never scrolls, not even while its height catches up.
-const SECTION_LABEL_CSS = `html, body { overflow: hidden !important; }
-.qk-editable-block::after, .qk-editable-block[data-qk-selected="1"]::after { display: none !important; }
+const FRAME_LOCK_CSS = 'html, body { overflow: hidden !important; }\n';
+// Touch mode: the frame is the phone's screen and scrolls itself; a double tap never zooms (the second tap edits).
+const TOUCH_CSS = 'html { touch-action: manipulation; }\n';
+const SECTION_LABEL_CSS = `.qk-editable-block::after, .qk-editable-block[data-qk-selected="1"]::after { display: none !important; }
 [data-queek-field][contenteditable], [data-queek-field][contenteditable] * { caret-color: auto !important; }
 [data-queek-field][contenteditable]::selection, [data-queek-field][contenteditable] *::selection { background: #b4d5fe !important; color: inherit !important; text-shadow: none !important; }`;
 let outlined: HTMLElement | null = null;
@@ -329,8 +345,16 @@ function insertPlainText(text: string): void {
   selection.addRange(range);
 }
 
+export interface ElementLayerOptions {
+  /** The phone canvas frame (`touch=1`): no hover label, no `element:rect`, no scroll lock, no double-tap zoom. */
+  touch?: boolean;
+  /** The section or region click a stopped click meant (the wrapper's own handler never sees it): called once per click on a marked element. */
+  onSectionClick?: (node: Element) => void;
+}
+
 /** Installs the element layer; returns the undo. */
-export function installElementLayer(): () => void {
+export function installElementLayer({ touch: touchMode = false, onSectionClick }: ElementLayerOptions = {}): () => void {
+  touch = touchMode;
   const onOver = (e: MouseEvent): void => {
     if (editing) return;
     const target = targetOf(e.target);
@@ -339,24 +363,31 @@ export function installElementLayer(): () => void {
     else hideLabel();
   };
   // The first click SELECTS (outline, type tag, element:click; no text selected, nothing editable); a click on the selected element,
-  // or a double-click, starts editing there: the caret at the pointer, or the word under it.
+  // or a double-click, starts editing there: the caret at the pointer, or the word under it; a click inside the element being edited
+  // only moves the caret (the browser's).
   const onClick = (e: MouseEvent): void => {
     const target = targetOf(e.target);
     if (!target) {
       if (!editing) clearSelectedElement();
       return;
     }
-    if (editing?.el === target.el) return;
-    // Nothing on a marked element follows its link or runs its handler in the editor.
+    // Nothing on a marked element follows its link or runs its handler in the editor: not the link's default, and not a theme's own
+    // delegated listener that never asks `defaultPrevented` (a slider stage that navigates to its slide's link). The click stops here;
+    // the section or region click its wrapper would have sent is handed on after this layer's own message.
     e.preventDefault();
-    if (selected?.el === target.el && canEdit(target)) {
-      startEditing(target, { x: e.clientX, y: e.clientY }, e.detail >= 2);
-      return;
+    e.stopPropagation();
+    if (editing?.el !== target.el) {
+      if (selected?.el === target.el && canEdit(target)) startEditing(target, { x: e.clientX, y: e.clientY }, e.detail >= 2);
+      else {
+        selectElement(target);
+        send({ type: 'element:click', index: target.index, path: target.path, kind: target.kind, editable: target.editable, ...(target.scope ? { scope: target.scope } : {}), rect: rectOf(target.el) });
+      }
     }
-    selectElement(target);
-    send({ type: 'element:click', index: target.index, path: target.path, kind: target.kind, editable: target.editable, ...(target.scope ? { scope: target.scope } : {}), rect: rectOf(target.el) });
+    if (e.target instanceof Element) onSectionClick?.(e.target);
   };
   const onKey = (e: KeyboardEvent): void => {
+    // A key inside an IME composition (and Safari's Enter right after it, keyCode 229) is the IME's: never a commit or a cancel.
+    if (e.isComposing || e.keyCode === 229) return;
     if (!editing) {
       // Esc leaves editing first; a second Esc lets go of the element.
       if (e.key === 'Escape' && selected) {
@@ -387,26 +418,50 @@ export function installElementLayer(): () => void {
     insertPlainText(e.dataTransfer?.getData('text/plain') ?? '');
   };
   const onFocusOut = (e: FocusEvent): void => {
-    if (editing && e.target === editing.el) commit();
+    if (!editing || e.target !== editing.el) return;
+    if (!composing) {
+      commit();
+      return;
+    }
+    // A blur ends the composition (its compositionend follows in the same turn); an IME that never sends one still gets its commit.
+    afterComposition.commit = true;
+    setTimeout(onCompositionEnd, 0);
+  };
+  const onCompositionStart = (e: CompositionEvent): void => {
+    if (editing?.el.contains(e.target as Node)) composing = true;
+  };
+  const onCompositionEnd = (): void => {
+    if (!composing) return;
+    composing = false;
+    const { commit: commitNow, clear } = afterComposition;
+    afterComposition.commit = false;
+    afterComposition.clear = false;
+    if (commitNow) commit();
+    if (clear) clearSelectedElement();
+    soonRect();
   };
   // The page's own element label ("Heading") is the only label: the section's raw type name (the storefront's `::after` on a hovered or
   // selected section) is hidden while the element layer runs.
   const style = document.createElement('style');
   style.setAttribute('data-qk-element-style', '');
-  style.textContent = SECTION_LABEL_CSS;
+  style.textContent = (touch ? TOUCH_CSS : FRAME_LOCK_CSS) + SECTION_LABEL_CSS;
   document.head.appendChild(style);
-  window.addEventListener('scroll', soonRect, { passive: true });
+  // The scroll only ever moved the box the dashboard is told about (the tag scrolls with the page): touch mode tells nobody.
+  if (!touch) window.addEventListener('scroll', soonRect, { passive: true });
   window.addEventListener('resize', soonRect);
   const resizer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(soonRect) : null;
   resizer?.observe(document.documentElement);
   const mutations = typeof MutationObserver !== 'undefined' ? new MutationObserver(soonRect) : null;
   mutations?.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
-  document.addEventListener('mouseover', onOver);
+  // A finger has no hover: no label in touch mode.
+  if (!touch) document.addEventListener('mouseover', onOver);
   document.addEventListener('click', onClick, true);
   document.addEventListener('keydown', onKey, true);
   document.addEventListener('focusout', onFocusOut);
   document.addEventListener('paste', onPaste, true);
   document.addEventListener('drop', onDrop, true);
+  document.addEventListener('compositionstart', onCompositionStart, true);
+  document.addEventListener('compositionend', onCompositionEnd, true);
   return () => {
     document.removeEventListener('mouseover', onOver);
     document.removeEventListener('click', onClick, true);
@@ -414,6 +469,11 @@ export function installElementLayer(): () => void {
     document.removeEventListener('focusout', onFocusOut);
     document.removeEventListener('paste', onPaste, true);
     document.removeEventListener('drop', onDrop, true);
+    document.removeEventListener('compositionstart', onCompositionStart, true);
+    document.removeEventListener('compositionend', onCompositionEnd, true);
+    composing = false;
+    afterComposition.commit = false;
+    afterComposition.clear = false;
     cancel();
     hideLabel();
     style.remove();
@@ -422,6 +482,7 @@ export function installElementLayer(): () => void {
     resizer?.disconnect();
     mutations?.disconnect();
     clearSelectedElement();
+    touch = false;
   };
 }
 
