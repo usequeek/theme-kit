@@ -1220,13 +1220,17 @@ describe('perf:event — in-frame Event Timing for INP, touch mode only', () => 
     expect(sent()).toHaveLength(2);
   });
 
-  it('a browser without Event Timing, or no listed origin: nothing observed, nothing sent', () => {
+  it('no listed origin: observed, nothing sent; a browser without Event Timing: nothing observed', () => {
+    resetEditorOrigins();
+    const stop = startEventTiming();
+    emit([{ name: 'click', duration: 80, interactionId: 3 }]);
+    vi.advanceTimersByTime(EVENT_TIMING_FLUSH_MS);
+    expect(sent()).toHaveLength(0);
+    stop();
+    observers = [];
     vi.stubGlobal('PerformanceObserver', class { static supportedEntryTypes = ['navigation']; });
     startEventTiming()();
     expect(observers).toHaveLength(0);
-    resetEditorOrigins();
-    vi.unstubAllGlobals();
-    observers = [];
   });
 
   it('the bridge starts it on touch=1 only', async () => {
