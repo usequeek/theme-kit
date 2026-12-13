@@ -3,6 +3,19 @@
 All notable changes to `@usequeek/theme-kit`. See the README for the versioning
 policy. Versions before this file started are in the git tags.
 
+## 0.6.0-liquid.11 - 2026-12-13 (prerelease, dist-tag `liquid`; builds on liquid.10)
+
+### Added
+
+- **Touch mode for the phone canvas** (`?edit=1&elements=1&touch=1`, `isTouchUrl()`). The frame is the phone's screen: no `page:size`, no `section:rects`, no `element:rect`, no wheel forwarding, no hover label, and no `html, body { overflow: hidden }` lock, so the frame scrolls under the finger; `html { touch-action: manipulation }` turns double-tap zoom off (the second tap edits). Select, the second-tap edit and the selected element's outline and tag are unchanged. Without `touch=1` the live frame behaves exactly as before.
+- `ready` carries `touch: true` in touch mode (the capability the phone canvas waits for; an older kit's frame has no such key). Desktop `ready` is unchanged.
+- **`perf:event {events: [{name, duration, interactionId}]}`** in touch mode: in-frame Event Timing (`PerformanceObserver` type `event`, `durationThreshold` 16) for taps and keys, so INP is measured where the taps land. The longest entry per interaction, at most 20 per message, at most one message per second and only after an interaction, to the listed editor origin only (`startEventTiming()`); nothing where the browser has no Event Timing.
+
+### Fixed
+
+- **A click on an editable element inside a link or a slider never navigates the frame.** The element layer prevented the click's default but let it propagate, so a theme's own delegated click listener that ignores `defaultPrevented` (glow's slider stage, `role="link"`, navigates to the current slide's link) ran on every click, desktop and touch alike; and a click inside the element being edited returned before `preventDefault`. A click on a marked element now stops at the layer (select, start editing, or a caret click inside the edited element), and the `block:click` / `region:click` its wrapper would have sent is posted by the layer instead, once, after `element:click` (same payload, same `'*'` transport; `ActiveBlock` and `ActiveRegion` now build it through the same function).
+- **IME composition** (Gboard, iOS keyboard, CJK): Enter or Esc with `isComposing` or `keyCode 229` (Safari's Enter right after `compositionend`) is the IME's, never a commit or a cancel. Between `compositionstart` and `compositionend` inside the element being edited the kit changes nothing in the DOM: a blur's commit, an `element:deselect` and the tag's re-placement wait for `compositionend` (a blur's commit runs on the next turn if an IME never sends one).
+
 ## 0.6.0-liquid.10 - 2026-12-12 (prerelease, dist-tag `liquid`; builds on liquid.9)
 
 ### Added
