@@ -548,4 +548,4 @@ and fall back to neutral English in UTC.
 - Peer dependency `@queekai/client-sdk` is `^0.3.1 || ^0.4.0` (was `*`); `engines.node` is
   `>=22`; `bugs`, `homepage`, `author` and `keywords` are set; releases publish
   with npm provenance.
-- The licence names the legal entity, Queekx Technology LTD.
+- The licence names the legal entity, Queekx Technologies LTD.

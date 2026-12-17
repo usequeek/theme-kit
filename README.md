@@ -891,4 +891,4 @@ vulnerability reporting on this repository rather than a public issue.
 
 ## License
 
-MIT, copyright Queekx Technology LTD. See [LICENSE](./LICENSE).
+MIT, copyright Queekx Technologies LTD. See [LICENSE](./LICENSE).
