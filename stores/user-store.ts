@@ -57,6 +57,18 @@ interface UserState {
 
 const STORAGE_KEY = 'queek-storefront-user';
 
+/**
+ * A locked-pages store (G7) never keeps the shopper in storage: the store's server renders the four values a theme may know
+ * (signed in, first name, name, avatar) and `seedLockedShopper` puts exactly those here. Every other field is empty.
+ */
+let memoryOnly = false;
+
+const userStorage = {
+  getItem: (name: string): string | null => (memoryOnly || typeof window === 'undefined' ? null : localStorage.getItem(name)),
+  setItem: (name: string, value: string): void => { if (!memoryOnly && typeof window !== 'undefined') localStorage.setItem(name, value); },
+  removeItem: (name: string): void => { if (typeof window !== 'undefined') localStorage.removeItem(name); },
+};
+
 export const useUserStore = create<UserState>()(
   persist(
     (set) => ({
@@ -71,16 +83,30 @@ export const useUserStore = create<UserState>()(
     }),
     {
       name: STORAGE_KEY,
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => userStorage),
     },
   ),
 );
+
+/** The shopper a locked-pages store's server rendered (null = signed out); storage is never read or written again in this tab. */
+export function seedLockedShopper(shopper: { firstName: string; name: string; avatar: string | null } | null): void {
+  // The shopper details an older kit stored (email, phone, name) are removed on every page of the store: the server's snapshot
+  // replaces them, and nothing a theme could read stays behind.
+  if (!memoryOnly) userStorage.removeItem(STORAGE_KEY);
+  memoryOnly = true;
+  const current = useUserStore.getState();
+  const user: StorefrontUser | null = shopper
+    ? { id: '', name: shopper.name, first_name: shopper.firstName, last_name: '', email: null, phone: '', avatar: shopper.avatar, profile_complete: true }
+    : null;
+  if (JSON.stringify(current.user) === JSON.stringify(user) && current.isAuthenticated === (user !== null)) return;
+  useUserStore.setState({ user, isAuthenticated: user !== null });
+}
 
 // Cross-tab sync: when another tab logs in or out, rehydrate this tab
 // so auth state stays consistent everywhere the SDK is used.
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (event) => {
-    if (event.key === STORAGE_KEY) {
+    if (event.key === STORAGE_KEY && !memoryOnly) {
       void useUserStore.persist.rehydrate();
     }
   });

@@ -14,6 +14,7 @@ export * from './theme-variant-resolver';
 export * from './shared-blocks';
 export * from './components/blog';
 export * from './components/image';
+export * from './components/search-loading';
 export * from './media-index';
 export * from './components/product-metafields';
 export * from './components/powered-by-queek';
@@ -65,6 +66,7 @@ export * from './stores/address-modal-store';
 export * from './stores/auth-modal-store';
 export * from './stores/cart-store';
 export * from './stores/line-text-store';
+export * from './stores/variant-selection-store';
 
 // Mounting a theme — the piece a theme developer cannot build without.
 export * from './theme-mount';

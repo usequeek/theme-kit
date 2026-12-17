@@ -30,6 +30,31 @@ async function captureBlock(el: HTMLElement): Promise<string> {
   });
 }
 
+/** How long a capture waits for a section's in-flight draft render (`data-qk-pending`) before shooting anyway. */
+export const CAPTURE_PENDING_CAP_MS = 2000;
+
+/**
+ * Resolves once the section has no in-flight draft render: neither it nor anything inside it carries
+ * `data-qk-pending` (set by a Liquid section while the editor's latest draft is being rendered). Never waits longer
+ * than `capMs`, so a capture always happens; a React theme's sections never carry the attribute and resolve at once.
+ */
+export function waitForSectionSettled(el: HTMLElement, capMs = CAPTURE_PENDING_CAP_MS): Promise<void> {
+  const pending = (): boolean => el.hasAttribute('data-qk-pending') || el.querySelector('[data-qk-pending]') !== null;
+  if (!pending()) return Promise.resolve();
+  return new Promise((resolve) => {
+    const observer = new MutationObserver(() => {
+      if (!pending()) finish();
+    });
+    const timer = setTimeout(finish, capMs);
+    function finish(): void {
+      observer.disconnect();
+      clearTimeout(timer);
+      resolve();
+    }
+    observer.observe(el, { attributes: true, attributeFilter: ['data-qk-pending'], subtree: true, childList: true });
+  });
+}
+
 let selectedIndex: number | null = null;
 const listeners = new Set<(idx: number | null) => void>();
 
@@ -151,6 +176,7 @@ export function ActiveBlock({
     if (!el || capturing) return;
     setCapturing(true);
     try {
+      await waitForSectionSettled(el);
       const dataUrl = await captureBlock(el);
       postBlockMessage({ type: 'block:captured', index, dataUrl });
     } catch (err) {

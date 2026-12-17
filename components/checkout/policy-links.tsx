@@ -3,7 +3,7 @@
 import type { JSX } from 'react';
 import { useEffect, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
-import Link from 'next/link';
+import { LockedAwareLink } from '../locked-aware-link';
 import type { Page } from '../../types/page';
 import { useHref } from '../../hooks/use-href';
 import { useThemeStrings } from '../../provider';
@@ -75,9 +75,9 @@ export function PolicyLinks({ policies }: { policies: Page[] }): JSX.Element | n
             <PageRenderer blocks={active.content} />
           </div>
           <div className="core-policy-modal__foot">
-            <Link href={href(`/${active.slug}`)} className="core-policy-modal__full-link" onClick={close}>
+            <LockedAwareLink href={href(`/${active.slug}`)} className="core-policy-modal__full-link" onClick={close}>
               {t('checkout.policy.view')}
-            </Link>
+            </LockedAwareLink>
           </div>
         </div>
       </div>,

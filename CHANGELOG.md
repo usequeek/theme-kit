@@ -3,6 +3,139 @@
 All notable changes to `@usequeek/theme-kit`. See the README for the versioning
 policy. Versions before this file started are in the git tags.
 
+## 0.5.21 - 2026-11-29
+
+### Added
+
+- Locked-pages stores (G7 S4/S6), used only by stores the storefront serves with locked pages:
+  - `canActAsShopper()`: whether this page can act as the signed-in shopper (always on other stores; on a locked-pages store only a
+    locked page that booted its token).
+  - `lockedActionHref(action, params, returnTo?)` and `LockedPagesPaths.actions`: the store's locked page that confirms a shopper
+    action started on a themed page (`follow`, `question`), with the way back.
+  - `setLockedTokenRenewer(fn)` / `renewLockedToken()`: a locked page's 401 asks the server once for a fresh token (concurrent
+    401s share one attempt) before the session is given up.
+
+### Changed
+
+- `resolveStoreBaseUrl`: on a loopback rewrite hop (a standalone server bound to `127.0.0.1` proxying its own rewrite, `Host:
+  localhost:<port>`), the visitor's host comes from `x-forwarded-host`, so a store on its own host keeps an empty base path there
+  too. The header is read only when the Host is loopback AND the server is bound to a loopback address (`HOSTNAME`), the
+  storefront's own rewrite-hop rule. A public host is never replaced by the header; nothing changes for a server bound to `0.0.0.0`.
+- Locked-pages stores only: the follow card and the product questions block start their action on the store's locked action page
+  from a themed page (no follow status read, no follow or question call from a page that holds no token). The follow page's
+  contact opt-in is never carried in its address: the shopper ticks it there. A 401 on a themed page
+  never signs a known signed-in shopper out or sends them to sign in (the page holds no token by design). Stores without the flag
+  behave as before.
+
+## 0.5.20 - 2026-11-29
+
+### Added
+
+- `lookupStoreByHost`: a `store` answer carries the API's optional `redirect_to` (`{ kind: 'store', slug, redirect_to? }`). The
+  API sets it only on a custom domain whose store's plan no longer serves custom domains: the store's Queek address (an
+  origin, no path). A host app sends the visitor there, keeping the path and query. Absent (the key is not on the answer at all)
+  for every other host, so nothing changes for a store that serves its own domain.
+- `resolveVendorHost` hands the same `redirect_to` on its resolution (`{ slug, outcome: 'store', redirect_to? }`), so a host app
+  that already resolves the store reads it without a second lookup.
+
+## 0.5.19 - 2026-11-28
+
+### Added
+
+- `renderMarkdownHtml(markdown, basePath?)`: the same markdown as an HTML string, for server renderers that cannot run React.
+  It shares one parser (`parseMarkdown`) with `renderMarkdown`, whose output is unchanged byte for byte. Links and images keep
+  only http(s), mailto, tel and relative URLs.
+- `useSharedVariantSelection(product)` and `useVariantSelectionStore`: one option choice per product for the whole page, so
+  two pieces of UI for the same product (a picker and a separate add button) cannot disagree. `useVariantSelection` is unchanged.
+- `makeItemId` lives in the non-client `utils/cart-line-id.ts` (server code can compute the browser's line id); `stores/cart-store`
+  still exports it.
+- `lookupMediaIndex` lives in the non-client `utils/media-index-lookup.ts` (server code can resolve image tiers);
+  `media-index.tsx` still exports it.
+- Section capture for the editor's AI chat waits while the section carries `data-qk-pending` (a draft still rendering), at most 2 s.
+
+## 0.5.18 - 2026-11-28
+
+### Added
+
+- Locked-pages store mode (G7 S3), used only by stores the storefront serves with locked pages: the shopper's access token is
+  held in memory on locked pages only, sign-in and sign-out are full-page navigations, sign-in steps post to the store's own
+  session handler with the page's form token, and the user store holds only the server-rendered shopper (never storage).
+  New: `isLockedPage()`, `LockedAwareLink` (full page load into and out of locked routes, URL-object hrefs formatted like
+  Next), one `return_to` validator, locked-aware theme navigation. Stores without the flag behave as before.
+
+## 0.5.17 - 2026-11-27
+
+### Changed
+
+- Google sign-in starts on the store's own `/auth/google` route (`<basePath>/auth/google?return_to=<this page>`, relative):
+  `initiateGoogleAuth` navigates there instead of asking the sign-in service for a Google URL with the page's full address as
+  the return. The storefront handler starts Google server-side, keeps the flow's state in an HttpOnly cookie, and Google returns
+  the shopper to the store's `/auth/callback` landing, which redeems the one-time code on the server; no code reaches a themed
+  page or its scripts any more (G7 S1). New export `googleSignInStartHref(basePath, location)`. Needs a storefront that serves
+  `/auth/google`.
+
+## 0.5.16 - 2026-11-26
+
+### Changed
+
+- `logoSrc` renders the smallest copy of the logo that still holds every pixel it can show: at least as tall as the upload or
+  360 px (`LOGO_MAX_CSS_HEIGHT` 120 px x a 3x screen), whichever is less. A square 1024 px JPG logo (118 KB) now renders its
+  480 px `card` copy (23 KB) where it rendered the upload whenever the logo had no `view` copy; a wide wordmark steps up to a
+  taller copy, or keeps the upload, never softer. An upload the API did not measure keeps the `view` copy as before.
+- `buildMediaFrames` marks every frame after the first `lazy: true` (new optional `MediaFrame.lazy`), and `ProductMediaFrame`
+  renders those frames, thumbnails and avatar-sized frames with `loading="lazy"`: a gallery's later photos and slides hidden until
+  their turn no longer download with the product photo. Whatever a page shows first stays eager: the first frame and any frame a
+  theme builds itself (a selected variant's photo, a modal's hero). No `fetchPriority="high"`: measured, it made LCP later.
+- `useProductSections({ enabled })`: with `enabled: false` (a search sheet that has not been opened) the hook reads nothing and
+  returns no sections until it turns true; calling it with no argument behaves as before. A page no longer fetches the whole
+  catalogue in the browser for a closed sheet.
+- `useRelatedProducts(slug, limit?, { fallback }?)`: the `fallback` list (e.g. `{ sort: 'popular', limit: 9 }`) is read only when
+  the related list came back empty, and the hook reports `usedFallback`. A product with related products no longer makes a second
+  request. The list read itself is the new exported `fetchProductList`, shared with `useProducts` so both ask the API the same way.
+
+### Added
+
+- `SearchResultsLoading` (`components/search-loading`, exported from the client entry): shimmer rows for a search sheet's results
+  area while the catalogue is still being read, so a sheet opens at once instead of showing an empty list or "no matches".
+
+## 0.5.15 - 2026-11-24
+
+### Fixed
+
+- The gap between paragraphs of a formatted FAQ answer now shows on themes whose prose reset (`.content-stack :is(p, ul, ol)`)
+  tied the 0.5.14 rule and loaded later (Beaurify). The rule is scoped under `.core-block-faq` to outrank it.
+
+## 0.5.14 - 2026-11-24
+
+### Changed
+
+- FAQ answers render formatting: a blank line starts a new paragraph (with a clear gap between paragraphs), and `**bold**`,
+  `_italic_`, links and lists render instead of showing their markdown characters. Never raw HTML. A plain answer renders exactly as
+  before (same markup), so no existing FAQ changes unless it already carried formatting characters.
+
+## 0.5.13 - 2026-11-24
+
+### Changed
+
+- The checkout page's back link ("Continue shopping") goes to the shop (`/shop`) instead of the store home, like the cart's continue link
+  since 0.5.12. Same element, class and styling. Merchants can reword it through the `checkout.page.back` key.
+
+## 0.5.12 - 2026-11-24
+
+### Changed
+
+- The cart's "Continue shopping" link and the empty cart's "Browse products" link go to the shop (`/shop`, all products) instead of the store home,
+  the way Shopify's Dawn links its cart's continue link to the all-products collection. Same element, class and styling; only the target moves.
+  Merchants can reword the link's text through the `cart.summary.continue` and `cart.empty.browse` keys.
+
+## 0.5.11 - 2026-11-22
+
+### Fixed
+
+- Internal links in merchant markdown (footer columns, taglines, page content) move without a full page reload. `renderMarkdown` rendered every
+  link as a plain `<a href>`, so a root-relative link such as `/about` reloaded the whole storefront; it now uses the kit's `Link`. External
+  links keep `target="_blank" rel="noopener noreferrer"`; `mailto:`, `tel:`, `#anchor` and `//host` links stay plain anchors; `basePath` prefixing is unchanged.
+
 ## 0.5.10 - 2026-11-19
 
 ### Fixed

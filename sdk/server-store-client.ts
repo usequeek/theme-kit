@@ -23,6 +23,27 @@ export async function getRequestOrigin(): Promise<string | undefined> {
   return `${proto}://${host}`;
 }
 
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
+
+const hostnameOf = (host: string): string => host.replace(/:\d+$/, '').toLowerCase();
+
+/**
+ * The host the visitor asked for. A standalone server bound to a loopback address proxies its own rewrites back to itself with
+ * `Host: localhost:<port>` and the visitor's host in `x-forwarded-host`; that header is read on such a loopback hop only: a loopback
+ * Host AND a server bound to a loopback address only (`HOSTNAME`), the storefront's own rewrite-hop rule. A server bound to every
+ * interface (production, `0.0.0.0`) never proxies a rewrite to itself, so there the header is never read, and a request from outside
+ * cannot pose as another host with it. A store on its own host then keeps an empty base path on that hop too, instead of `/<vendor>`
+ * (which made links that a store's own pages classify wrongly).
+ */
+function visitorHost(h: { get(name: string): string | null }, boundHost: string | undefined = process.env.HOSTNAME): string | null {
+  const host = h.get('host');
+  if (!host) return null;
+  if (!LOOPBACK_HOSTS.has(hostnameOf(host)) || !LOOPBACK_HOSTS.has(hostnameOf(boundHost ?? ''))) return host;
+  const forwarded = h.get('x-forwarded-host')?.split(',')[0]?.trim();
+
+  return forwarded || host;
+}
+
 /**
  * Absolute store base URL for the current request — the single source of truth
  * for the subdomain-vs-path `basePath` resolution (subdomain/custom-domain
@@ -34,11 +55,12 @@ export async function getRequestOrigin(): Promise<string | undefined> {
  * primary one (see `STOREFRONT_LEGACY_DOMAINS`).
  */
 export async function resolveStoreBaseUrl(vendor: string): Promise<string | null> {
-  const origin = await getRequestOrigin();
-  if (!origin) return null;
-
   const h = await headers();
-  const host = h.get('host')?.split(':')[0] ?? '';
+  const publicHost = visitorHost(h);
+  if (!publicHost) return null;
+  const proto = h.get('x-forwarded-proto') ?? (publicHost.includes('localhost') ? 'http' : 'https');
+  const origin = `${proto}://${publicHost}`;
+  const host = publicHost.split(':')[0] ?? '';
   const isSubdomain = !!(
     resolveSubdomainVendorSlug(host) ??
     resolveCustomDomainVendorSlug(host) ??

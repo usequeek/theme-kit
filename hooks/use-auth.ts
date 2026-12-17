@@ -2,6 +2,20 @@
 
 import { useAuthModalStore } from '../stores/auth-modal-store';
 import { useUserStore } from '../stores/user-store';
+import { isLockedPagesMode, lockedPagesPaths } from '../sdk/queek-client';
+import { navigateTo } from '../utils/navigate';
+
+/** Sign-out on a locked-pages store (G7) is the store's own page, which ends the server session; elsewhere the local sign-out. */
+function lockedAwareLogout(storeLogout: () => void): () => void {
+  return () => {
+    const paths = lockedPagesPaths();
+    if (isLockedPagesMode() && paths) {
+      navigateTo(paths.logout);
+      return;
+    }
+    storeLogout();
+  };
+}
 
 /**
  * The signed-in customer and the sign-in modal controls.
@@ -18,7 +32,7 @@ export function useAuth() {
     user: useUserStore((state) => state.user),
     isAuthenticated: useUserStore((state) => state.isAuthenticated),
     setUser: useUserStore((state) => state.setUser),
-    logout: useUserStore((state) => state.logout),
+    logout: lockedAwareLogout(useUserStore((state) => state.logout)),
     openAuthModal: useAuthModalStore((state) => state.open),
     closeAuthModal: useAuthModalStore((state) => state.close),
     authModalOpen: useAuthModalStore((state) => state.isOpen),

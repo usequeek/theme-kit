@@ -7,7 +7,8 @@ import { Image } from '../components/image';
 import { useProductQuestions } from '../hooks/use-product-questions';
 import { useAuth } from '../hooks/use-auth';
 import { useIsThemePreview, useStoreDisplayFormat, useStorefront, useThemeStrings } from '../provider';
-import { getQueekClient } from '../sdk/queek-client';
+import { canActAsShopper, getQueekClient, isLockedPagesMode, lockedActionHref } from '../sdk/queek-client';
+import { navigateTo } from '../utils/navigate';
 import { formatShopperDate } from '../utils/format';
 import type { StoreDisplayFormat } from '../utils/locale';
 
@@ -58,6 +59,12 @@ function AskQuestionPanel({ productSlug }: { productSlug: string }): JSX.Element
   const [submitted, setSubmitted] = useState(false);
 
   const handleOpen = (): void => {
+    // A locked-pages store (G7): asking acts as the shopper, which a themed page cannot; the store's question page takes the
+    // question (signing in first when needed) and comes back here.
+    if (isLockedPagesMode() && !canActAsShopper() && !isThemePreview) {
+      navigateTo(lockedActionHref('question', { product: productSlug }));
+      return;
+    }
     if (!user) {
       openAuthModal('login');
       return;

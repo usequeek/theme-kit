@@ -45,6 +45,34 @@ describe('lookupStoreByHost: the three answers', () => {
     expect(String(fetchMock.mock.calls[0][0])).toBe('https://api.example.test/api/v1/client/resolve-by-host?host=shop.acme.com');
   });
 
+  it('200 with a slug and redirect_to carries the redirect through (a custom domain whose plan lapsed)', async () => {
+    stubFetch(() => json({ status: 'success', data: { slug: 'acme', redirect_to: 'https://acme.queek.app' } }));
+
+    expect(await lookupStoreByHost('shop.acme.com')).toEqual({ kind: 'store', slug: 'acme', redirect_to: 'https://acme.queek.app' });
+  });
+
+  it.each([
+    ['absent', {}],
+    ['null', { redirect_to: null }],
+    ['an empty string', { redirect_to: '' }],
+    ['not a string', { redirect_to: 12 }],
+  ])('a store whose redirect_to is %s has no redirect_to key at all', async (_label, extra) => {
+    stubFetch(() => json({ status: 'success', data: { slug: 'acme', ...extra } }));
+
+    const answer = await lookupStoreByHost('shop.acme.com');
+
+    expect(answer).toEqual({ kind: 'store', slug: 'acme' });
+    expect(answer).not.toHaveProperty('redirect_to');
+  });
+
+  it('redirect_to never turns a not-store or unknown answer into a store', async () => {
+    stubFetch(() => json({ status: 'success', data: { slug: null, redirect_to: 'https://acme.queek.app' } }));
+    expect(await lookupStoreByHost('shop.acme.com')).toEqual({ kind: 'not-store' });
+
+    stubFetch(() => json({ data: { slug: '', redirect_to: 'https://acme.queek.app' } }));
+    expect(await lookupStoreByHost('shop.acme.com')).toEqual({ kind: 'unknown' });
+  });
+
   it("200 + status 'success' + slug: null is DEFINITELY not a store", async () => {
     stubFetch(() => json({ status: 'success', data: { slug: null } }));
 
@@ -207,6 +235,17 @@ describe('resolveVendorHost', () => {
     expect(await resolveVendorHost({ host: 'webmail.queek.app', searchVendor: null, lookup })).toEqual({ slug: null, outcome: 'not-store' });
     expect(await resolveVendorHost({ host: 'a.b.queek.app', searchVendor: null, lookup })).toEqual({ slug: null, outcome: 'not-store' });
     expect(lookup.mock.calls.map(([host]) => host)).toEqual(['webmail.queek.app', 'a.b.queek.app']);
+  });
+
+  it('a store answer with redirect_to hands it on, for a custom domain and for a subdomain host alike; one without has no such key', async () => {
+    const lapsed = answering({ kind: 'store', slug: 'acme', redirect_to: 'https://acme.queek.app' });
+
+    expect(await resolveVendorHost({ host: 'shop.acme.com', searchVendor: null, lookup: lapsed })).toEqual({ slug: 'acme', outcome: 'store', redirect_to: 'https://acme.queek.app' });
+    expect(await resolveVendorHost({ host: 'acme.queek.app', searchVendor: null, lookup: lapsed })).toEqual({ slug: 'acme', outcome: 'store', redirect_to: 'https://acme.queek.app' });
+
+    const plain = await resolveVendorHost({ host: 'shop.acme.com', searchVendor: null, lookup: answering({ kind: 'store', slug: 'acme' }) });
+    expect(plain).toEqual({ slug: 'acme', outcome: 'store' });
+    expect(plain).not.toHaveProperty('redirect_to');
   });
 
   it('a custom domain resolves through the lookup', async () => {

@@ -1,7 +1,7 @@
 'use client';
 
 import type { JSX } from 'react';
-import Link from 'next/link';
+import { LockedAwareLink as Link } from '../components/locked-aware-link';
 import type { ButtonBlockData } from '../types/block';
 
 /**

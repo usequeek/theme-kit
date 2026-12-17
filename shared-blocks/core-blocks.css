@@ -1222,6 +1222,18 @@
   line-height: 1.6;
 }
 
+/* A formatted answer (markdown): paragraphs and lists sit flush with the answer box, one clear gap between them. Scoped under
+ * `.core-block-faq` (specificity 0,2,2) so the gap outranks a theme's prose resets — `.theme-x p { margin: 0 }` (0,1,1) and
+ * `html :where(.theme-x) .content-stack :is(p, ul, ol) { margin: 0 }` (0,1,2), which loads later and won a 0,1,2 tie. */
+.core-block-faq .core-block-faq__answer > :is(p, ul, ol) {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+.core-block-faq .core-block-faq__answer > :is(p, ul, ol) + :is(p, ul, ol) {
+  margin-top: 1em;
+}
+
 /* ── Policies listing (core fallback for /policies) ──────────────
  * Themeable via `.theme-<slug> .core-policies__*` overrides. Pure CSS
  * variables — tint follows the active theme automatically.

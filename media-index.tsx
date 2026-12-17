@@ -2,7 +2,8 @@
 
 import type { JSX } from 'react';
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
-import type { ImageVariants, MediaIndex } from './types/media';
+import type { MediaIndex } from './types/media';
+import { lookupMediaIndex } from './utils/media-index-lookup';
 
 const MediaIndexContext = createContext<MediaIndex | null>(null);
 
@@ -43,17 +44,9 @@ export function useMediaIndex(): MediaIndex | null {
   return useContext(MediaIndexContext);
 }
 
-/**
- * The tier map for a raw url, or null when there is no index, the url is not a
- * key of it, or the API sent null for it (an off-host image, an SVG, a legacy
- * upload) — the caller then keeps rendering the raw url.
- */
-export function lookupMediaIndex(index: MediaIndex | null | undefined, url: unknown): ImageVariants | null {
-  if (!index || typeof url !== 'string' || !Object.prototype.hasOwnProperty.call(index, url)) {
-    return null;
-  }
-  return index[url] ?? null;
-}
+// Pure, so it lives in a module without 'use client' (server code calls it: the Liquid payload builder); re-exported
+// here so every importer is unchanged.
+export { lookupMediaIndex } from './utils/media-index-lookup';
 
 /**
  * The url for a CSS `background-image`, which has no `srcset` to step up from:

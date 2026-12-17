@@ -4,9 +4,11 @@ import type { JSX } from 'react';
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import { QueekSdkError, type EmailVerifyOtpResponse } from '@usequeek/client-sdk';
 import { useIsThemePreview, useStorefront, useThemeStrings } from '../provider';
-import { getQueekClient, setAuthTokens, QUEEK_AUTH_URL } from '../sdk/queek-client';
+import { getQueekClient, isLockedPagesMode, postLockedSession, setAuthTokens } from '../sdk/queek-client';
 import { useAuthModalStore } from '../stores/auth-modal-store';
 import { useUserStore } from '../stores/user-store';
+import { navigateTo } from '../utils/navigate';
+import { safeRelativePath } from '../utils/safe-relative-path';
 
 export type AuthStep =
   | 'email-otp'
@@ -85,10 +87,42 @@ export function mapEmailError(err: unknown, t: (key: string) => string): string 
   return t('auth.error.generic');
 }
 
+/**
+ * A locked-pages store's sign-in step (G7): the typed values go to the store's own `/auth/session/<action>`, whose server
+ * signs in with the API and keeps the session in HttpOnly cookies. The page never holds a token. Throws a QueekSdkError shaped
+ * like the API's refusal, so the same messages show.
+ */
+async function lockedSignInStep(action: string, payload: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const result = await postLockedSession(action, { payload });
+  if (result.status === 200 && result.body.ok === true) return result.body;
+  const code = typeof result.body.error === 'string' ? result.body.error : 'unknown';
+  const message = typeof result.body.message === 'string' ? result.body.message : '';
+
+  throw new QueekSdkError(message, code, result.status);
+}
+
+/**
+ * After a locked-pages store's sign-in: back to the page that asked (`return_to`), a full navigation, so the page loads with its
+ * session from the server. The one shared validator (`safeRelativePath`): anything that could leave the store becomes `/`.
+ */
+export function lockedReturnTo(search: string): string {
+  return safeRelativePath(new URLSearchParams(search).get('return_to'));
+}
+
+/**
+ * Where a store's Google sign-in starts: `<basePath>/auth/google?return_to=<this page>`. `return_to` is the page's own
+ * path and query, relative (the handler accepts nothing else), so the shopper comes back where they were.
+ */
+export function googleSignInStartHref(basePath: string, location: Pick<Location, 'pathname' | 'search'>): string {
+  const returnTo = `${location.pathname || '/'}${location.search}`;
+
+  return `${basePath}/auth/google?return_to=${encodeURIComponent(returnTo)}`;
+}
+
 const AuthFlowContext = createContext<AuthFlowValue | null>(null);
 
 export function AuthFlowProvider({ children }: { children: ReactNode }): JSX.Element {
-  const { vendor } = useStorefront();
+  const { vendor, basePath } = useStorefront();
   const t = useThemeStrings();
   const isThemePreview = useIsThemePreview();
   const closeModal = useAuthModalStore((s) => s.close);
@@ -125,8 +159,7 @@ export function AuthFlowProvider({ children }: { children: ReactNode }): JSX.Ele
     });
   }
 
-  // OAuth round-trip handling lives in core-modal-layer's GoogleCallbackHandler
-  // — it must stay mounted whether or not the auth modal is open.
+  // The Google return lands on the storefront's own /auth/callback page (G7 S1), which redeems the code server-side.
 
   // ── Email OTP flow (primary) ──────────────────────────────────────────────
 
@@ -165,11 +198,38 @@ export function AuthFlowProvider({ children }: { children: ReactNode }): JSX.Ele
     closeModal();
   };
 
+  const finishLockedSignIn = (): void => {
+    navigateTo(lockedReturnTo(window.location.search));
+  };
+
   const submitEmailVerifyOtp = async (): Promise<void> => {
     if (blockPreview()) return;
     if (otp.length < EMAIL_OTP_LENGTH) return;
     setError(null);
     setLoading(true);
+    if (isLockedPagesMode()) {
+      try {
+        const data = await lockedSignInStep('email-verify-otp', { email: email.trim(), otp_code: otp });
+        if (data.needs_registration === true) {
+          const proof = typeof data.verified_token === 'string' ? data.verified_token : '';
+          if (passwordSignup) {
+            await lockedSignInStep('email-register-password', { first_name: firstName.trim(), last_name: lastName.trim() || undefined, email: email.trim(), password, phone: '', verified_token: proof });
+            finishLockedSignIn();
+            return;
+          }
+          setVerifiedToken(proof);
+          setStep('signup');
+          return;
+        }
+        finishLockedSignIn();
+      } catch (err) {
+        setError(mapEmailError(err, t));
+        setOtp('');
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
     try {
       const client = getQueekClient(vendor.slug ?? undefined);
       const data: EmailVerifyOtpResponse = await client.auth.emailVerifyOtp({
@@ -207,6 +267,17 @@ export function AuthFlowProvider({ children }: { children: ReactNode }): JSX.Ele
     }
     setError(null);
     setLoading(true);
+    if (isLockedPagesMode()) {
+      try {
+        await lockedSignInStep('email-register-otp', { first_name: firstName.trim(), last_name: lastName.trim() || undefined, verified_token: verifiedToken });
+        finishLockedSignIn();
+      } catch (err) {
+        setError(err instanceof QueekSdkError && err.message ? err.message : t('auth.error.register'));
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
     try {
       const client = getQueekClient(vendor.slug ?? undefined);
       const res = await client.auth.emailRegisterOtp({
@@ -231,6 +302,17 @@ export function AuthFlowProvider({ children }: { children: ReactNode }): JSX.Ele
     if (!email.trim() || !password) return;
     setError(null);
     setLoading(true);
+    if (isLockedPagesMode()) {
+      try {
+        await lockedSignInStep('email-login', { email: email.trim(), password });
+        finishLockedSignIn();
+      } catch (err) {
+        setError(mapEmailError(err, t));
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
     try {
       const client = getQueekClient(vendor.slug ?? undefined);
       const res = await client.post<PasswordAuthData>('/client/auth/email/login', {
@@ -268,38 +350,13 @@ export function AuthFlowProvider({ children }: { children: ReactNode }): JSX.Ele
 
   // ── Google OAuth ──────────────────────────────────────────────────────────
 
+  // The store's own /auth/google handler (G7 S1) starts Google on the server and keeps the flow's state in an HttpOnly cookie;
+  // Google sends the shopper back to the store's /auth/callback landing, never to this page, so no code ever reaches it.
   const initiateGoogleAuth = async (): Promise<void> => {
     if (blockPreview()) return;
     setError(null);
     setLoading(true);
-    try {
-      const returnTo = typeof window !== 'undefined' ? window.location.href : '';
-      const slug = vendor.slug ?? '';
-      const url = `${QUEEK_AUTH_URL}/oauth/google/start?channel=storefront&vendor_slug=${encodeURIComponent(slug)}&return_to=${encodeURIComponent(returnTo)}`;
-      const res = await fetch(url);
-      if (!res.ok) {
-        throw new Error(`The Queek sign-in service answered HTTP ${res.status} when starting Google sign-in. Retry, or use email sign-in.`);
-      }
-      // Response envelope: { status, message, data: { url } }
-      const body = (await res.json()) as {
-        data?: { url?: string; redirect_url?: string };
-        url?: string;
-        redirect_url?: string;
-      };
-      const redirectUrl =
-        body.data?.url ?? body.data?.redirect_url ?? body.url ?? body.redirect_url;
-      if (redirectUrl) {
-        window.location.href = redirectUrl;
-      } else {
-        throw new Error('The Queek sign-in service did not return a Google redirect URL.');
-      }
-    } catch (err) {
-      // The shopper sees the translated message; the cause stays in the console for the theme developer.
-      console.error('[theme-kit] could not start Google sign-in:', err);
-      setError(t('auth.error.google'));
-    } finally {
-      setLoading(false);
-    }
+    navigateTo(googleSignInStartHref(basePath, window.location));
   };
 
   // ── Navigation ────────────────────────────────────────────────────────────
