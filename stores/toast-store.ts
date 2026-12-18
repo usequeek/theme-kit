@@ -13,6 +13,8 @@ export interface Toast {
   showCart?: boolean;
   /** Auto-dismiss after this many ms (default 3200). */
   duration?: number;
+  /** A refusal or a problem: drawn with an alert mark instead of the success checkmark. */
+  tone?: 'error';
 }
 
 interface ToastState {

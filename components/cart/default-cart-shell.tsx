@@ -201,7 +201,7 @@ export function DefaultCartShell({
                       <span className="core-cart-page__related-title">{product.title}</span>
                       <span className="core-cart-page__related-price">{product.pricing.is_price_from ? t('cart.related.from', { price: formatMoney(product.pricing.sale_amount, currency) }) : formatMoney(product.pricing.sale_amount, currency)}</span>
                     </div>
-                    {productRequiresVariant(product) ? (
+                    {productRequiresVariant(product) || product.purchase_mode === 'enquire' ? (
                       <Link
                         className="core-cart-page__related-add"
                         href={href(`/products/${product.slug}`)}

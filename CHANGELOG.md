@@ -16,6 +16,7 @@ Enquiry stores and Make an Offer on every theme (the storefront's enquire / offe
 ### Fixed
 
 - **The kit cart refuses a listing sold by enquiry** (`addItemWithAddons`): nothing is added, the shopper gets a toast ("<title> is sold by enquiry: contact the store to buy it.", unless the call is `silent`), and the result is `'enquiry_only'` (`CartAddResult`; `useAddAppBlockLines` reports it as `unavailable`). Until now the React add path put the line in the cart and only the server's checkout refused it.
+- **`Toast.tone?: 'error'`** (a refusal is drawn with an alert mark, not the success checkmark); the enquiry refusal uses it. The cart page's "you may also like" row links an enquire listing to its page instead of offering an Add button.
 
 ## 0.6.0-liquid.11 - 2026-12-13 (prerelease, dist-tag `liquid`; builds on liquid.10)
 

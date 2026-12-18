@@ -104,7 +104,7 @@ export const cartStore = createStore<CartState>()(
         // is presentation, so correctness cannot depend on its add button being hidden).
         if (product.purchase_mode === 'enquire') {
           if (!options.silent) {
-            toast({ title: 'Sold by enquiry', description: `${product.title} is sold by enquiry: contact the store to buy it.` });
+            toast({ title: 'Sold by enquiry', description: `${product.title} is sold by enquiry: contact the store to buy it.`, tone: 'error' });
           }
           console.error('[cart] refused an enquiry-only listing:', product.id);
           return 'enquiry_only';

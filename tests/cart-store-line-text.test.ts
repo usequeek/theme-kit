@@ -365,7 +365,7 @@ describe('a listing sold by enquiry', () => {
     const result = useCartStore.getState().addItemWithAddons(product({ purchase_mode: 'enquire' } as Partial<Product>), 1, []);
     expect(result).toBe('enquiry_only');
     expect(useCartStore.getState().items).toEqual([]);
-    expect(toastSpy).toHaveBeenCalledWith(expect.objectContaining({ description: 'Mug is sold by enquiry: contact the store to buy it.' }));
+    expect(toastSpy).toHaveBeenCalledWith(expect.objectContaining({ description: 'Mug is sold by enquiry: contact the store to buy it.', tone: 'error' }));
   });
 
   it('is refused silently for a caller that shows its own words', () => {
