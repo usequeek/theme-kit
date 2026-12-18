@@ -168,7 +168,7 @@ function addOne(line: AppBlockLine, base: Omit<AppBlockLineOutcome, 'status'>, e
     return { ...base, title, status: shopUnits(shopId) >= before + line.quantity ? 'added' : 'failed' };
   }
 
-  return { ...base, title, status: result === 'added' ? 'added' : result === 'variant_required' ? 'variant_required' : 'customise' };
+  return { ...base, title, status: result === 'added' ? 'added' : result === 'variant_required' ? 'variant_required' : result === 'enquiry_only' ? 'unavailable' : 'customise' };
 }
 
 /** What makes two presses the same pack: the same lines, in the same order. */

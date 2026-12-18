@@ -354,3 +354,27 @@ describe('addItemWithAddons with line text', () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe('a listing sold by enquiry', () => {
+  beforeEach(() => {
+    toastSpy.mockClear();
+    useCartStore.setState({ items: [] });
+  });
+
+  it('is refused by the cart store with the sentence, and nothing is added', () => {
+    const result = useCartStore.getState().addItemWithAddons(product({ purchase_mode: 'enquire' } as Partial<Product>), 1, []);
+    expect(result).toBe('enquiry_only');
+    expect(useCartStore.getState().items).toEqual([]);
+    expect(toastSpy).toHaveBeenCalledWith(expect.objectContaining({ description: 'Mug is sold by enquiry: contact the store to buy it.' }));
+  });
+
+  it('is refused silently for a caller that shows its own words', () => {
+    const result = useCartStore.getState().addItemWithAddons(product({ purchase_mode: 'enquire' } as Partial<Product>), 1, [], null, { silent: true });
+    expect(result).toBe('enquiry_only');
+    expect(toastSpy).not.toHaveBeenCalled();
+  });
+
+  it('leaves a buy listing alone', () => {
+    expect(useCartStore.getState().addItemWithAddons(product({ purchase_mode: 'buy' } as Partial<Product>), 1, [])).toBe('added');
+  });
+});

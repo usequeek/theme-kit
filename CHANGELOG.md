@@ -13,6 +13,10 @@ Enquiry stores and Make an Offer on every theme (the storefront's enquire / offe
 - **`offer_submitted` and `enquiry_started` storefront events** (`apps/storefront-events.ts`). `offer_submitted` is Meta `Lead`, `enquiry_started` is Meta `Contact` (the storefront's pixel subscribers); both are GA4 `generate_lead` with currency and value only. Rebuilt from known keys like every event: no customer field reaches a subscriber or `dataLayer`.
 - `lockedActionHref` accepts `'offer'` and `'enquire'` (the locked-pages store's confirmation pages for a shopper action started on a themed page).
 
+### Fixed
+
+- **The kit cart refuses a listing sold by enquiry** (`addItemWithAddons`): nothing is added, the shopper gets a toast ("<title> is sold by enquiry: contact the store to buy it.", unless the call is `silent`), and the result is `'enquiry_only'` (`CartAddResult`; `useAddAppBlockLines` reports it as `unavailable`). Until now the React add path put the line in the cart and only the server's checkout refused it.
+
 ## 0.6.0-liquid.11 - 2026-12-13 (prerelease, dist-tag `liquid`; builds on liquid.10)
 
 ### Added

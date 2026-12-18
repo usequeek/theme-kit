@@ -15,7 +15,7 @@ import { readLineText } from './line-text-store';
 import { makeItemId } from '../utils/cart-line-id';
 
 /** What `addItemWithAddons` did: `added` wrote or merged a line, anything else wrote nothing. */
-export type CartAddResult = 'added' | 'variant_required' | 'text_required';
+export type CartAddResult = 'added' | 'variant_required' | 'text_required' | 'enquiry_only';
 
 /** Options of `addItemWithAddons`. `silent` suppresses its toasts so a caller adding several lines can announce once. */
 export interface AddItemOptions {
@@ -100,6 +100,16 @@ export const cartStore = createStore<CartState>()(
         // checkout. Themes gate
         // their add button too, but a theme is presentation — correctness
         // cannot depend on every theme getting it right.
+        // A listing sold by enquiry is never bought: refused with the server's own sentence, whichever theme or panel asked (a theme
+        // is presentation, so correctness cannot depend on its add button being hidden).
+        if (product.purchase_mode === 'enquire') {
+          if (!options.silent) {
+            toast({ title: 'Sold by enquiry', description: `${product.title} is sold by enquiry: contact the store to buy it.` });
+          }
+          console.error('[cart] refused an enquiry-only listing:', product.id);
+          return 'enquiry_only';
+        }
+
         if (!variant && productRequiresVariant(product)) {
           if (!options.silent) {
             toast({
