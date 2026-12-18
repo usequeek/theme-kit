@@ -227,6 +227,15 @@ export interface Product {
   /** Presented product metafields keyed by definition key (incl. linked
    *  metaobject entries). Absent when the backend sends none. */
   metafields?: Record<string, MetafieldValue>;
+  /** How the product is sold: `buy` (add to cart) or `enquire` (the shopper contacts the store; the cart refuses it).
+   *  Absent when the backend sent no selling fields (an older payload, a list without them). */
+  purchase_mode?: 'buy' | 'enquire';
+  /** The store takes offers below the price on this product (the product's own switch; see `accepts_offers` for whether the store can). */
+  negotiable?: boolean;
+  /** `negotiable` AND the store installed the Make an Offer app. Single-store product reads only: absent on explore and search. */
+  accepts_offers?: boolean;
+  /** What the price is per ("month", "night"), or null. Absent when the backend sent no selling fields. */
+  price_per?: string | null;
   created_at: string | null;
   updated_at: string | null;
 }
@@ -318,6 +327,11 @@ export interface LegacyProductLike {
   reviews?: ProductReview[];
   /** Raw presented metafields — passed through verbatim by the normalizer. */
   metafields?: Record<string, unknown>;
+  /** The backend's selling fields (`Product::sellingFieldsOf`, `accepts_offers`); see `Product`. */
+  purchase_mode?: string;
+  negotiable?: boolean;
+  accepts_offers?: boolean;
+  price_per?: string | null;
   review_summary?: Partial<ProductReviewSummary>;
   created_at?: string | null;
   updated_at?: string | null;

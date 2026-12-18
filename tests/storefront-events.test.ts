@@ -211,6 +211,37 @@ describe('GA4 subscriber', () => {
   });
 });
 
+describe('offer and enquiry events', () => {
+  const dirty = { currency: 'NGN', value: 85000, items: [{ ...MUG, quantity: 1, email: 'ada@example.com' }], email: 'ada@example.com', phone: '08031234567' };
+
+  it('offer_submitted and enquiry_started -> generate_lead with currency and value only', () => {
+    trackStorefrontEvent('offer_submitted', dirty);
+    trackStorefrontEvent('enquiry_started', { currency: 'NGN', value: 100000, items: [MUG] });
+
+    expect(dataLayer()).toEqual([
+      ['event', 'generate_lead', { currency: 'NGN', value: 85000 }],
+      ['event', 'generate_lead', { currency: 'NGN', value: 100000 }],
+    ]);
+  });
+
+  it('reaches every subscriber rebuilt from known keys: no customer field, items scrubbed', () => {
+    const seen: StorefrontEvent[] = [];
+    const off = onStorefrontEvent((event) => {
+      seen.push(event);
+    });
+
+    trackStorefrontEvent('offer_submitted', dirty);
+    trackStorefrontEvent('enquiry_started', dirty);
+    off();
+
+    expect(seen.map((event) => event.name)).toEqual(['offer_submitted', 'enquiry_started']);
+    expect(Object.keys(seen[0].data).sort()).toEqual(['currency', 'items', 'value']);
+    expect(JSON.stringify(seen)).not.toContain('ada@');
+    expect(JSON.stringify(seen)).not.toContain('0803');
+    expect(Object.keys((seen[0].data as { items: object[] }).items[0]).sort()).toEqual(['item_id', 'item_name', 'price', 'quantity']);
+  });
+});
+
 describe('the bus', () => {
   it('delivers {name, data} to subscribers and stops after unsubscribe', () => {
     const seen: StorefrontEvent[] = [];

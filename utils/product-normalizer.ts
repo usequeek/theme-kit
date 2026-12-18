@@ -362,8 +362,23 @@ export function normalizeProduct(raw: LegacyProductLike): Product {
     addons: raw.addons ?? [],
     reviews: raw.reviews ?? [],
     metafields: normalizeMetafields(raw),
+    ...normalizeSellingFields(raw),
     created_at: raw.created_at ?? null,
     updated_at: raw.updated_at ?? null,
+  };
+}
+
+/**
+ * The backend's selling fields, whitelisted the way every other field is. A payload without them keeps its exact shape (the keys are
+ * absent, never defaulted): `purchase_mode` is `'enquire'` only for exactly `'enquire'` and `'buy'` for any other value once the key
+ * exists (the same rule as the backend's `Product::sellingFieldsOf`); `accepts_offers` is kept only as a real boolean.
+ */
+function normalizeSellingFields(raw: LegacyProductLike): Pick<Product, 'purchase_mode' | 'negotiable' | 'accepts_offers' | 'price_per'> {
+  return {
+    ...('purchase_mode' in raw ? { purchase_mode: raw.purchase_mode === 'enquire' ? ('enquire' as const) : ('buy' as const) } : {}),
+    ...('negotiable' in raw ? { negotiable: raw.negotiable === true } : {}),
+    ...(typeof raw.accepts_offers === 'boolean' ? { accepts_offers: raw.accepts_offers } : {}),
+    ...('price_per' in raw ? { price_per: typeof raw.price_per === 'string' && raw.price_per !== '' ? raw.price_per : null } : {}),
   };
 }
 

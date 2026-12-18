@@ -51,6 +51,10 @@ export interface StorefrontEventMap {
   /** Scrubbed by the bus before any subscriber sees it (see `scrubSearchTerm`). */
   search_submitted: { search_term: string };
   product_added_to_cart: { currency: string; value: number; items: StorefrontEventItem[] };
+  /** A signed-in shopper sent an offer on a product (`value` = the amount offered). Meta `Lead`, GA `generate_lead`. */
+  offer_submitted: { currency: string; value: number; items: StorefrontEventItem[] };
+  /** A shopper opened the contact route of a product sold by enquiry (`value` = its price). Meta `Contact`, GA `generate_lead`. */
+  enquiry_started: { currency: string; value: number; items: StorefrontEventItem[] };
   checkout_started: { currency: string; value: number; num_items: number; items: StorefrontEventItem[] };
   checkout_completed: {
     /** The human order number, never the order UUID. */
@@ -156,6 +160,8 @@ function normalizeEvent<K extends StorefrontEventName>(name: K, data: Storefront
     }
     case 'product_viewed':
     case 'product_added_to_cart':
+    case 'offer_submitted':
+    case 'enquiry_started':
       return {
         name,
         data: {
@@ -256,6 +262,11 @@ function googleAnalyticsSubscriber(event: StorefrontEvent): void {
       return;
     case 'product_added_to_cart':
       gtagPush('event', 'add_to_cart', { currency: event.data.currency, ...valueParam(event.data.value), items: gaItems(event.data.items) });
+      return;
+    case 'offer_submitted':
+    case 'enquiry_started':
+      // GA4's lead event takes currency and value only: no item list, no customer field.
+      gtagPush('event', 'generate_lead', { currency: event.data.currency, ...valueParam(event.data.value) });
       return;
     case 'checkout_started':
       gtagPush('event', 'begin_checkout', { currency: event.data.currency, ...valueParam(event.data.value), items: gaItems(event.data.items) });

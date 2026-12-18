@@ -53,6 +53,8 @@ describe('acting as the shopper', () => {
     expect(client.lockedActionHref('follow', { consent: '1' })).toBe('/account/actions/follow?consent=1&return_to=%2Ffr%2Fproducts%2Fmug%3Fref%3Dhome');
     client.enterLockedPagesMode(PATHS);
     expect(client.lockedActionHref('question', { product: 'mug' }, '/fr/products/mug')).toBe('/fr/account/actions/question?product=mug&return_to=%2Ffr%2Fproducts%2Fmug');
+    expect(client.lockedActionHref('offer', { product: 'flat' }, '/products/flat')).toBe('/fr/account/actions/offer?product=flat&return_to=%2Fproducts%2Fflat');
+    expect(client.lockedActionHref('enquire', { product: 'flat' }, '/products/flat')).toBe('/fr/account/actions/enquire?product=flat&return_to=%2Fproducts%2Fflat');
   });
 });
 

@@ -3,6 +3,16 @@
 All notable changes to `@usequeek/theme-kit`. See the README for the versioning
 policy. Versions before this file started are in the git tags.
 
+## 0.6.0-liquid.12 - 2026-12-18 (prerelease, dist-tag `liquid`; builds on liquid.11)
+
+Enquiry stores and Make an Offer on every theme (the storefront's enquire / offer islands read these).
+
+### Added
+
+- **`purchase_mode`, `negotiable`, `accepts_offers` and `price_per` on `Product` and `LegacyProductLike`**, carried by `normalizeProduct`. The backend always sent them (`Product::sellingFieldsOf`, and `accepts_offers` on single-store reads); the whitelist dropped them, so no theme could tell an enquiry listing from a purchase one. `purchase_mode` is `'enquire'` only for exactly `'enquire'` and `'buy'` for any other value once the key exists; `accepts_offers` is kept only as a boolean (explore and search send none: it stays absent); a payload without any of the keys keeps its exact shape.
+- **`offer_submitted` and `enquiry_started` storefront events** (`apps/storefront-events.ts`). `offer_submitted` is Meta `Lead`, `enquiry_started` is Meta `Contact` (the storefront's pixel subscribers); both are GA4 `generate_lead` with currency and value only. Rebuilt from known keys like every event: no customer field reaches a subscriber or `dataLayer`.
+- `lockedActionHref` accepts `'offer'` and `'enquire'` (the locked-pages store's confirmation pages for a shopper action started on a themed page).
+
 ## 0.6.0-liquid.11 - 2026-12-13 (prerelease, dist-tag `liquid`; builds on liquid.10)
 
 ### Added

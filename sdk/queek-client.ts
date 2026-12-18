@@ -110,10 +110,10 @@ export function canActAsShopper(): boolean {
 }
 
 /**
- * The locked page that confirms a shopper action started on a themed page (`follow`, `question`), with its own values and the way
+ * The locked page that confirms a shopper action started on a themed page (`follow`, `question`, `offer`, `enquire`), with its own values and the way
  * back (`return_to`, default: this page). The proxy sends a shopper without a session to sign in first and back to it.
  */
-export function lockedActionHref(action: 'follow' | 'question', params: Record<string, string> = {}, returnTo?: string): string {
+export function lockedActionHref(action: 'follow' | 'question' | 'offer' | 'enquire', params: Record<string, string> = {}, returnTo?: string): string {
   const base = lockedPaths?.actions ?? '/account/actions';
   const back = returnTo ?? (typeof window !== 'undefined' ? `${window.location.pathname}${window.location.search}` : '/');
   const query = new URLSearchParams({ ...params, return_to: back });
