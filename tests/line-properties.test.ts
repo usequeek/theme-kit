@@ -27,6 +27,7 @@ describe('visibleLineProperties', () => {
       'app.x.claim': 'token',
       'app.x.reschedule_url': 'https://example.test/r',
       'app.x.cancel_url': 'https://example.test/c',
+      'app.x.download_url': 'https://example.test/d',
     };
     const property_labels = Object.fromEntries(Object.keys(properties).map((key) => [key, 'Label']));
 

@@ -3,10 +3,10 @@ import { isBlankText } from './blank-text';
 /**
  * Key endings that carry a bearer link or token, dot-prefixed so a derived key
  * `app.<ns>.<field key>` ends in one only when the field key is exactly `claim`,
- * `reschedule_url` or `cancel_url`. Parity constant: keep it equal to the
+ * `reschedule_url`, `cancel_url` or `download_url`. Parity constant: keep it equal to the
  * platform list. Internal: not part of the public barrels.
  */
-const BEARER_PROPERTY_SUFFIXES = ['.claim', '.reschedule_url', '.cancel_url'] as const;
+const BEARER_PROPERTY_SUFFIXES = ['.claim', '.reschedule_url', '.cancel_url', '.download_url'] as const;
 
 export interface LineProperty {
   key: string;
