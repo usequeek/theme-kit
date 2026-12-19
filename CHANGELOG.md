@@ -3,6 +3,12 @@
 All notable changes to `@usequeek/theme-kit`. See the README for the versioning
 policy. Versions before this file started are in the git tags.
 
+## 0.6.0-liquid.14 - 2026-12-19 (prerelease, dist-tag `liquid`; builds on liquid.13)
+
+### Changed
+
+- **A whole-page capture draws only its kept area** (`capture-adapter.ts`): snapdom is given `clip` (the page-coordinate window of the kept area) besides the liquid.13 filter, so it never clones, styles or paints what lies outside. Measured on a real 8562 px store home at scale 0.5: 1043–1726 ms whole, 653 ms clipped with the filter; the picture is the same 2000 px. Section captures are unchanged (no clip).
+
 ## 0.6.0-liquid.13 - 2026-12-19 (prerelease, dist-tag `liquid`; builds on liquid.12)
 
 ### Fixed

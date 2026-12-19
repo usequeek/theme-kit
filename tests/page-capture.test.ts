@@ -296,7 +296,17 @@ describe('capture adapter (snapdom mocked)', () => {
   it('passes keep as snapdom filter in hide mode, so nothing above a left-out element moves', async () => {
     const keep = (): boolean => true;
     await adapterRasterise(document.documentElement, { pixelRatio: 0.5, width: 1280, height: 4000, backgroundColor: '#fff', keep });
-    expect(toCanvas).toHaveBeenCalledWith(document.documentElement, { scale: 0.5, dpr: 1, backgroundColor: '#fff', filter: keep, filterMode: 'hide' });
+    expect(toCanvas).toHaveBeenCalledWith(document.documentElement, { scale: 0.5, dpr: 1, backgroundColor: '#fff', filter: keep, filterMode: 'hide', clip: { x: 0, y: 0, width: 1280, height: 4000 } });
+  });
+
+  it('a whole page with an area draws only that window (clip); an element (a section) never gets one', async () => {
+    await adapterRasterise(document.documentElement, { pixelRatio: 0.5, width: 1280, height: 4000 });
+    expect(toCanvas).toHaveBeenLastCalledWith(document.documentElement, { scale: 0.5, dpr: 1, clip: { x: 0, y: 0, width: 1280, height: 4000 } });
+    const section = document.createElement('section');
+    document.body.appendChild(section);
+    await adapterRasterise(section, { pixelRatio: 0.5, width: 600, height: 400 });
+    expect(toCanvas).toHaveBeenLastCalledWith(section, { scale: 0.5, dpr: 1 });
+    section.remove();
   });
 
   it('without keep, no filter is set (snapdom keeps its memoised path)', async () => {
