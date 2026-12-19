@@ -3,6 +3,12 @@
 All notable changes to `@usequeek/theme-kit`. See the README for the versioning
 policy. Versions before this file started are in the git tags.
 
+## 0.6.0-liquid.13 - 2026-12-19 (prerelease, dist-tag `liquid`; builds on liquid.12)
+
+### Fixed
+
+- **A page capture waits for, and draws, only the area it keeps** (`page:capture`, the store canvas). A long page (8027 px, 4000 px kept) took 11.4 to 12.2 s per capture on prod: `waitForImages` made every lazy image on the page eager and waited for all of them to load (4 s cap) and then to decode (another 4 s cap), though the 28 below the kept area were never drawn, and the whole page was then cloned and its images embedded before the cut. Now only the images that start within the kept area are made eager, awaited and decoded (`waitForImages(root, capMs, height)`; the others stay lazy), and an element wholly below the area (`outsideArea`, the highest of each branch) is drawn as an empty box of the same size without its subtree (the rasteriser's new `keep` option, snapdom's `filter` with `filterMode: 'hide'`, so nothing above it moves). The kept picture is pixel-identical. A section or page shorter than the cap leaves nothing out and rasterises exactly as before; the caps, the `timeout` / `too_large` / `origin` / `failed` answers and the shopper page never loading the library are unchanged.
+
 ## 0.6.0-liquid.12 - 2026-12-18 (prerelease, dist-tag `liquid`; builds on liquid.11)
 
 Enquiry stores and Make an Offer on every theme (the storefront's enquire / offer islands read these).
