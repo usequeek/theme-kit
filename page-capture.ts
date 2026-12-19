@@ -105,9 +105,14 @@ export function encodeWithin(
   return null;
 }
 
-/** Waits until the pictures in `root` are loaded and decoded: lazy ones are made eager first. Capped, so a capture always happens. */
-export async function waitForImages(root: HTMLElement, capMs = CAPTURE_IMAGES_CAP_MS): Promise<void> {
-  const images = Array.from(root.querySelectorAll('img'));
+/**
+ * Waits until the pictures in `root` that start within its first `height` CSS px are loaded and decoded: lazy ones are made
+ * eager first. A picture starting lower is never in the kept area, so it is neither loaded nor waited for (a long page's
+ * below-the-fold lazy images used to hold every capture to the cap). Capped, so a capture always happens.
+ */
+export async function waitForImages(root: HTMLElement, capMs = CAPTURE_IMAGES_CAP_MS, height = Infinity): Promise<void> {
+  const rootTop = root.getBoundingClientRect().top;
+  const images = Array.from(root.querySelectorAll('img')).filter((img) => img.getBoundingClientRect().top - rootTop < height);
   images.forEach((img) => {
     if (img.getAttribute('loading') === 'lazy' && !img.complete) img.setAttribute('loading', 'eager');
   });
@@ -119,6 +124,25 @@ export async function waitForImages(root: HTMLElement, capMs = CAPTURE_IMAGES_CA
     }));
   await capped(Promise.all(pending), capMs);
   await capped(Promise.all(images.map((img) => (img.decode ? img.decode() : Promise.resolve()))), capMs);
+}
+
+/**
+ * The elements under `root` that lie wholly below its first `height` CSS px, only the highest of each branch (its subtree goes
+ * with it): the capture keeps that area alone, so these are left out of the drawing. An element with no box of its own
+ * (`display: contents`, a zero rect) is looked into, never left out on its rect.
+ */
+export function outsideArea(root: HTMLElement, height: number): Set<Element> {
+  const rootTop = root.getBoundingClientRect().top;
+  const outside = new Set<Element>();
+  const walk = (parent: Element): void => {
+    for (const child of Array.from(parent.children)) {
+      const rect = child.getBoundingClientRect();
+      if ((rect.width > 0 || rect.height > 0) && rect.top - rootTop >= height) outside.add(child);
+      else walk(child);
+    }
+  };
+  walk(root);
+  return outside;
 }
 
 /** How long a capture waits for a section's in-flight draft render (`data-qk-pending`) before shooting anyway. */
@@ -146,9 +170,9 @@ export function waitForSectionSettled(el: HTMLElement, capMs = CAPTURE_PENDING_C
   });
 }
 
-async function settle(root: HTMLElement): Promise<void> {
+async function settle(root: HTMLElement, height: number): Promise<void> {
   await capped(document.fonts?.ready ?? Promise.resolve(), CAPTURE_FONTS_CAP_MS);
-  await waitForImages(root);
+  await waitForImages(root, CAPTURE_IMAGES_CAP_MS, height);
   await waitForSectionSettled(root);
 }
 
@@ -220,12 +244,15 @@ export async function capturePage(request: CaptureRequest, deps: CaptureDeps = {
     const picture = await within(
       (async () => {
         const region = regionFor(request, options.maxHeight);
-        await settle(region.element);
+        await settle(region.element, region.height);
+        // Measured after the images in the area settled, so the cut matches the layout that is drawn.
+        const outside = outsideArea(region.element, region.height);
         let canvas = await (deps.rasterise ?? defaultRasterise)(region.element, {
           pixelRatio: options.pixelRatio,
           width: region.width,
           height: region.height,
           backgroundColor: pageBackground(),
+          ...(outside.size > 0 ? { keep: (el: Element) => !outside.has(el) } : {}),
         });
         if (region.cropHeight !== null) canvas = crop(canvas, options.pixelRatio, region.cropTop, region.cropHeight);
         return encodeWithin(canvas, options);

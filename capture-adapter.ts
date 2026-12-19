@@ -19,15 +19,26 @@ export interface RasterOptions {
   height?: number;
   /** Behind everything the page paints itself (the picture is never transparent). */
   backgroundColor?: string;
+  /**
+   * False for an element wholly outside the kept area: it is drawn as an empty box of the same size (nothing above it moves)
+   * and its subtree is never cloned, styled or embedded. Absent: every element is drawn.
+   */
+  keep?: (el: Element) => boolean;
 }
 
 export type Rasteriser = (el: HTMLElement, options: RasterOptions) => Promise<HTMLCanvasElement>;
 
 /** Draws `el` into a canvas of `pixelRatio` x its size, then keeps the first `width` x `height` CSS px of it. */
-export const rasterise: Rasteriser = async (el, { pixelRatio, width, height, backgroundColor }) => {
+export const rasterise: Rasteriser = async (el, { pixelRatio, width, height, backgroundColor, keep }) => {
   const { snapdom } = await import('@zumer/snapdom');
   // snapdom's own width/height are the OUTPUT size and win over scale, so only the scale is asked for and the area is cut here.
-  const whole = await snapdom.toCanvas(el, { scale: pixelRatio, dpr: 1, ...(backgroundColor ? { backgroundColor } : {}) });
+  // `filterMode: 'hide'` clones a left-out element as a same-size spacer without its subtree ('remove' would reflow the page).
+  const whole = await snapdom.toCanvas(el, {
+    scale: pixelRatio,
+    dpr: 1,
+    ...(backgroundColor ? { backgroundColor } : {}),
+    ...(keep ? { filter: keep, filterMode: 'hide' as const } : {}),
+  });
   const columns = Math.min(whole.width, width ? Math.round(width * pixelRatio) : whole.width);
   const rows = Math.min(whole.height, height ? Math.round(height * pixelRatio) : whole.height);
   if (columns === whole.width && rows === whole.height) return whole;
