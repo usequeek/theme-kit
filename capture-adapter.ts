@@ -33,11 +33,15 @@ export const rasterise: Rasteriser = async (el, { pixelRatio, width, height, bac
   const { snapdom } = await import('@zumer/snapdom');
   // snapdom's own width/height are the OUTPUT size and win over scale, so only the scale is asked for and the area is cut here.
   // `filterMode: 'hide'` clones a left-out element as a same-size spacer without its subtree ('remove' would reflow the page).
+  // A whole page draws only its kept area: `clip` is a page-coordinate window (snapdom prunes what lies outside it). Measured
+  // on a 8562 px store home at scale 0.5, 19/12/26: 1043-1726 ms whole, 653 ms clipped with the filter, same 2000 px picture.
+  const page = el === el.ownerDocument?.documentElement;
   const whole = await snapdom.toCanvas(el, {
     scale: pixelRatio,
     dpr: 1,
     ...(backgroundColor ? { backgroundColor } : {}),
     ...(keep ? { filter: keep, filterMode: 'hide' as const } : {}),
+    ...(page && width && height ? { clip: { x: 0, y: 0, width, height } } : {}),
   });
   const columns = Math.min(whole.width, width ? Math.round(width * pixelRatio) : whole.width);
   const rows = Math.min(whole.height, height ? Math.round(height * pixelRatio) : whole.height);
