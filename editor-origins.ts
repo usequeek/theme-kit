@@ -1,10 +1,9 @@
 /**
- * Which parent pages may talk to the editor bridge's NEW messages (`page:*`). ONE list, provided by the storefront (the
- * merchant dashboard's origin, `<EditModeBridge editorOrigins>`), plus the local dev servers outside production.
+ * Which parent pages may talk to the editor bridge. ONE list, provided by the storefront (the merchant dashboard's origin,
+ * `<EditModeBridge editorOrigins>`), plus the local dev servers outside production.
  *
- * The old messages (`block:select`, `blocks:set`, `refresh`, ...) keep their open behaviour: the Queek mobile app's WebView
- * depends on it. A message that reads the page (a picture, its text, its HTML) is answered to a listed origin only, and the
- * reply is addressed to that origin, never to `'*'`.
+ * Every bridge message is taken from the editor only (`isFromEditor`). A message that reads the page (a picture, its text, its
+ * HTML) is answered to a listed origin only, and the reply is addressed to that origin, never to `'*'`.
  */
 
 const LOCAL_DEV = /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/;
@@ -39,6 +38,15 @@ function localDevAllowed(): boolean {
 export function isEditorOrigin(origin: string): boolean {
   if (!origin || origin === 'null') return false;
   return configured.includes(origin) || (localDevAllowed() && LOCAL_DEV.test(origin));
+}
+
+/**
+ * True for a message from the editor: the page that frames this one, when its origin is listed, or this page itself, which is how
+ * the Queek mobile app posts (its WebView runs the call inside the page).
+ */
+export function isFromEditor(event: MessageEvent): boolean {
+  if (event.source === window) return event.origin === window.location.origin;
+  return event.source === window.parent && isEditorOrigin(event.origin);
 }
 
 /** Remembers the listed parent that just spoke. */

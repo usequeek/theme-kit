@@ -11,7 +11,7 @@ import { editorTargets, setEditorOrigins } from './editor-origins';
 import { forwardKey, handlePageMessage, startEventTiming, startPageSize, startSectionRects, startWheelForward } from './page-bridge';
 import { clearSelectedElement, installElementLayer, isElementsUrl, isTouchUrl } from './page-elements';
 import { applySectionPreview, applySettingPreview, clearSectionPreview } from './page-preview';
-import { isEditorOrigin } from './editor-origins';
+import { isEditorOrigin, isFromEditor } from './editor-origins';
 import { waitForSectionSettled } from './page-capture';
 
 export { CAPTURE_PENDING_CAP_MS, waitForSectionSettled } from './page-capture';
@@ -120,7 +120,7 @@ function ensureParentListener(): void {
   parentListenerInstalled = true;
   window.addEventListener('message', (e: MessageEvent) => {
     const data = e.data;
-    if (!data || typeof data !== 'object' || data.source !== MESSAGE_SOURCE_PARENT) return;
+    if (!data || typeof data !== 'object' || data.source !== MESSAGE_SOURCE_PARENT || !isFromEditor(e)) return;
     if (data.type === 'block:select') {
       setSelectedIndex(typeof data.index === 'number' ? data.index : null);
     } else if (data.type === 'tab:active') {
@@ -373,7 +373,7 @@ export function ActiveBridge({ editorOrigins }: { editorOrigins?: readonly strin
 
     const onMessage = (e: MessageEvent) => {
       const data = e.data;
-      if (!data || typeof data !== 'object' || data.source !== MESSAGE_SOURCE_PARENT) return;
+      if (!data || typeof data !== 'object' || data.source !== MESSAGE_SOURCE_PARENT || !isFromEditor(e)) return;
       if (data.type === 'refresh') {
         useEditPreviewStore.getState().markRefreshRequested();
         router.refresh();

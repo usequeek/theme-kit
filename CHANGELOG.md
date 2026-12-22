@@ -3,6 +3,12 @@
 All notable changes to `@usequeek/theme-kit`. See the README for the versioning
 policy. Versions before this file started are in the git tags.
 
+## Unreleased
+
+### Changed
+
+- **The editor bridge validates the sender of every message** (`isFromEditor`, `editor-origins.ts`): `block:select`, `tab:active`, `blocks:set` and `refresh` now follow the rule the `page:*` messages had. The sender is the framing page with an origin listed in `<EditModeBridge editorOrigins>`, or the page itself (the Queek mobile app's WebView). A host that does not pass `editorOrigins` must do so for its editor preview to update; local dev servers are allowed outside production.
+
 ## 0.6.0-liquid.14 - 2026-12-19 (prerelease, dist-tag `liquid`; builds on liquid.13)
 
 ### Changed
