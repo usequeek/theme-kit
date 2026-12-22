@@ -2,6 +2,7 @@
 
 import type { JSX } from 'react';
 import type { Block } from './types/block';
+import { isFromEditor, setEditorOrigins } from './editor-origins';
 import { useEditPreviewStore } from './stores/edit-preview-store';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
@@ -120,7 +121,7 @@ function ensureParentListener(): void {
   parentListenerInstalled = true;
   window.addEventListener('message', (e: MessageEvent) => {
     const data = e.data;
-    if (!data || typeof data !== 'object' || data.source !== MESSAGE_SOURCE_PARENT) return;
+    if (!data || typeof data !== 'object' || data.source !== MESSAGE_SOURCE_PARENT || !isFromEditor(e)) return;
     if (data.type === 'block:select') {
       setSelectedIndex(typeof data.index === 'number' ? data.index : null);
     } else if (data.type === 'tab:active') {
@@ -315,10 +316,16 @@ export function ActiveRegion({
   );
 }
 
-export function ActiveBridge(): null {
+export function ActiveBridge({ editorOrigins }: { editorOrigins?: readonly string[] }): null {
   const router = useRouter();
+  // A new array each render must not restart the bridge: the list's content is the dependency.
+  const origins = editorOrigins?.join('|') ?? '';
 
   useEffect(() => {
+    setEditorOrigins(origins ? origins.split('|') : undefined);
+    // Ask for the current state (again): a section's overlay may have said `ready` before the list was here to accept the answer.
+    postBlockMessage({ type: 'ready' });
+
     // Suppress in-iframe navigation while editing — clicks on links and
     // form submits inside the preview should not navigate the frame away.
     const onClick = (e: MouseEvent) => {
@@ -331,7 +338,7 @@ export function ActiveBridge(): null {
 
     const onMessage = (e: MessageEvent) => {
       const data = e.data;
-      if (!data || typeof data !== 'object' || data.source !== MESSAGE_SOURCE_PARENT) return;
+      if (!data || typeof data !== 'object' || data.source !== MESSAGE_SOURCE_PARENT || !isFromEditor(e)) return;
       if (data.type === 'refresh') {
         useEditPreviewStore.getState().markRefreshRequested();
         router.refresh();
@@ -344,7 +351,7 @@ export function ActiveBridge(): null {
       document.removeEventListener('submit', onSubmit, true);
       window.removeEventListener('message', onMessage);
     };
-  }, [router]);
+  }, [router, origins]);
 
   return null;
 }

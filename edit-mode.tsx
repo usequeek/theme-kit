@@ -75,8 +75,9 @@ export function EditableRegion({
   return <ActiveRegion region={region}>{children}</ActiveRegion>;
 }
 
-export function EditModeBridge(): JSX.Element | null {
+/** `editorOrigins`: the pages allowed to drive this preview (the merchant dashboard's origin), supplied by the storefront. */
+export function EditModeBridge({ editorOrigins }: { editorOrigins?: readonly string[] } = {}): JSX.Element | null {
   const isEdit = useEditMode();
   if (!isEdit) return null;
-  return <ActiveBridge />;
+  return <ActiveBridge editorOrigins={editorOrigins} />;
 }
