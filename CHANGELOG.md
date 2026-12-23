@@ -3,6 +3,12 @@
 All notable changes to `@usequeek/theme-kit`. See the README for the versioning
 policy. Versions before this file started are in the git tags.
 
+## Unreleased (prepared for the next liquid prerelease; not tagged, not published)
+
+### Changed
+
+- **`setQuantity` never changes a booked line** (`stores/cart-store.ts`): a line carrying an app claim (`app.<ns>.claim`) holds the quantity its claim covers (the claim's signed `units`: a party of 3 is one line of 3), so a stepper asking for another number is ignored and the store is not written. Asking for zero or less still removes the line, and `removeItem` is unchanged. A line without a claim steps exactly as before. New `isClaimedLine(line)` in `utils/line-properties.ts` is the one test for "is this line a booking".
+
 ## 0.6.0-liquid.14 - 2026-12-19 (prerelease, dist-tag `liquid`; builds on liquid.13)
 
 ### Changed
