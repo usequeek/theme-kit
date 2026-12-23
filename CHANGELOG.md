@@ -3,7 +3,7 @@
 All notable changes to `@usequeek/theme-kit`. See the README for the versioning
 policy. Versions before this file started are in the git tags.
 
-## Unreleased (prepared for the next liquid prerelease; not tagged, not published)
+## 0.6.0-liquid.15 - 2026-12-23 (prerelease, dist-tag `liquid`; builds on liquid.14)
 
 ### Changed
 
