@@ -87,7 +87,7 @@ export function EditableRegion({
 }
 
 /**
- * `editorOrigins`: the pages allowed to ask this frame for pictures and text (`page:*` messages), supplied by the storefront (the
+ * `editorOrigins`: the pages allowed to drive this preview and ask it for pictures and text, supplied by the storefront (the
  * merchant dashboard's origin). Local dev servers are allowed too, outside production. Leave it out and the frame answers no one.
  */
 export function EditModeBridge({ editorOrigins }: { editorOrigins?: readonly string[] } = {}): JSX.Element | null {

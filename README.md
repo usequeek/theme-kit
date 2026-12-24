@@ -269,6 +269,16 @@ Themes set none of these; the storefront host does.
 Browser requests are always same-origin (`/api/v1/client/*`), so the host needs
 a rewrite from that path to the API. The browser never learns the API origin.
 
+### Editor preview
+
+A host that lets the merchant dashboard preview a store passes the dashboard's
+origin to the bridge. The preview takes messages from the listed origins only
+(local dev servers are allowed outside production):
+
+```tsx
+<EditModeBridge editorOrigins={['https://dashboard.usequeek.com']} />
+```
+
 ## Theme strings
 
 The kit's UI-string mechanism (`strings/theme-strings.ts`; pure, with no
