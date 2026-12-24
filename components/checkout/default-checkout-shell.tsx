@@ -15,6 +15,7 @@ import { PolicyLinks } from './policy-links';
  */
 export function DefaultCheckoutShell({
   cartItems,
+  contact,
   deliveryModes,
   addressPicker,
   deliverySourcePicker,
@@ -62,7 +63,7 @@ export function DefaultCheckoutShell({
                 {t('checkout.page.back')}
               </LockedAwareLink>
             </div>
-            <CheckoutContactSection />
+            {contact ?? <CheckoutContactSection />}
             <section className="core-checkout__section">
               <h3 className="core-checkout__section-title">{t('checkout.delivery.title')}</h3>
               {deliveryModes}

@@ -3,6 +3,12 @@
 All notable changes to `@usequeek/theme-kit`. See the README for the versioning
 policy. Versions before this file started are in the git tags.
 
+## 0.6.0-liquid.18 - 2026-12-25 (prerelease, dist-tag `liquid`; builds on liquid.17)
+
+### Added
+
+- **`contact` slot in the checkout page layout** (`types/theme.ts`, `components/checkout/default-checkout-shell.tsx`): a storefront may put its own block at the top of the page, where the kit shows who is checking out. Without it nothing changes.
+
 ## 0.6.0-liquid.17 - 2026-12-24 (prerelease, dist-tag `liquid`; builds on liquid.16)
 
 ### Changed

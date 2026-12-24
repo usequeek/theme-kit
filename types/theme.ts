@@ -178,6 +178,9 @@ export interface CartShellProps {
 
 export interface CheckoutShellProps {
   cartItems: ReactNode;
+  /** Who is checking out, at the top of the page layout, when the storefront has something of its own to ask there (an email box for a buyer with
+   *  no account). Absent: the kit's contact block (`CheckoutContactSection`). */
+  contact?: ReactNode;
   deliveryModes: ReactNode;
   addressPicker: ReactNode | null;
   /** Rendered when two delivery options (queek/vendor) are available for customer selection */
