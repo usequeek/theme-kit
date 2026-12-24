@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, type RefObject } from 'react';
+import { isFromEditor } from './editor-origins';
 import { expandDesignTokens } from './utils/brand';
 import type { DesignTokens } from './types/vendor';
 
@@ -35,7 +36,7 @@ export function isDesignTokenPreviewMessage(data: unknown): data is DesignTokenP
  */
 export function attachDesignTokenPreviewListener(target: StylableTarget): () => void {
   const onMessage = (event: MessageEvent): void => {
-    if (!isDesignTokenPreviewMessage(event.data)) return;
+    if (!isDesignTokenPreviewMessage(event.data) || !isFromEditor(event)) return;
 
     const vars = expandDesignTokens(event.data.tokens);
     for (const [key, value] of Object.entries(vars)) {
