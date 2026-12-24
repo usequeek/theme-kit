@@ -3,12 +3,6 @@
 All notable changes to `@usequeek/theme-kit`. See the README for the versioning
 policy. Versions before this file started are in the git tags.
 
-## Unreleased
-
-### Changed
-
-- **The editor bridge validates the sender of every message** (`editor-origins.ts`): the sender is the framing page with an origin listed in the new `<EditModeBridge editorOrigins={[...]}>`, or the page itself (the Queek mobile app's WebView). A host must pass `editorOrigins` for its editor preview to update; local dev servers are allowed outside production.
-
 ## 0.5.21 - 2026-11-29
 
 ### Added
