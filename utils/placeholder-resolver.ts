@@ -4,8 +4,12 @@
  *
  * Purely visual. Text fallbacks for block content live in the block components.
  *
- * A slot with no picture is a plain tile in the store's own colours with one outline picture icon in the middle
+ * A slot with no picture is a plain tile in the store's own colours with one small outline picture icon in the middle
  * (no label, no grain). Banners and slots much wider than tall keep the tile with the label.
+ *
+ * The icon tile has no size of its own (no width, height or viewBox on the root): it fills the box it is shown in, and the icon
+ * is drawn there in fixed pixels, so it stays small on a 50px grid card and on a 700px product page alike. The <img> that shows it
+ * must carry width and height attributes, or a `height: auto` image has no box to fill.
  */
 
 export type PlaceholderVariant = 'photo' | 'banner' | 'card' | 'square';
@@ -37,11 +41,11 @@ const MIN_LABEL_DIMENSION = 200;
 
 /** A slot wider than this many times its height keeps the labelled tile, so no icon sits behind a hero heading. */
 const MAX_ICON_ASPECT = 1.5;
-/** The icon is this share of the slot's short side, or the larger share when the short side is `SMALL_SLOT` or less. */
-const ICON_SHARE = 0.2;
-const ICON_SHARE_SMALL = 0.4;
-const SMALL_SLOT = 200;
-const ICON_OPACITY = 0.55;
+/** Stroke of the icon's 24-unit drawing; the icon is shown at 1.5x (36px) in a large slot, so the line is about 1.9px there. */
+const ICON_STROKE = 1.25;
+/** The icon's opacity starts here (percent) and rises in steps of 5 until it reads at ICON_MIN_CONTRAST on both gradient stops. */
+const ICON_OPACITY_START = 55;
+const ICON_MIN_CONTRAST = 3;
 
 /*
  * The picture icon below is the "image" icon of Lucide (https://lucide.dev), used under its ISC licence:
@@ -62,11 +66,6 @@ const ICON_OPACITY = 0.55;
  */
 const ICON_SHAPES =
   '<rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>';
-
-/** Two decimals, so the drawing is the same string in the kit and in the Ruby port. */
-function round2(value: number): number {
-  return Math.round(value * 100) / 100;
-}
 
 /**
  * Escape a string for safe insertion inside an SVG text node.
@@ -89,13 +88,10 @@ function truncateLabel(value: string): string {
   return `${trimmed.slice(0, MAX_LABEL_LENGTH - 1).trimEnd()}…`;
 }
 
-/**
- * Compute relative luminance of a hex color (sRGB → linear → relative luminance).
- * Returns 0..1. Used to decide whether text should be white or black over a gradient.
- */
-function relativeLuminance(hex: string): number {
+/** The red, green and blue (0..255) of a `#rgb` or `#rrggbb` colour; null for anything else. */
+function rgbOf(hex: string): [number, number, number] | null {
   const cleaned = hex.replace('#', '');
-  if (cleaned.length !== 3 && cleaned.length !== 6) return 0.5;
+  if (!/^([0-9a-f]{3}|[0-9a-f]{6})$/i.test(cleaned)) return null;
   const expanded =
     cleaned.length === 3
       ? cleaned
@@ -103,14 +99,21 @@ function relativeLuminance(hex: string): number {
           .map((c) => c + c)
           .join('')
       : cleaned;
+  return [parseInt(expanded.slice(0, 2), 16), parseInt(expanded.slice(2, 4), 16), parseInt(expanded.slice(4, 6), 16)];
+}
 
-  const r = parseInt(expanded.slice(0, 2), 16) / 255;
-  const g = parseInt(expanded.slice(2, 4), 16) / 255;
-  const b = parseInt(expanded.slice(4, 6), 16) / 255;
-
+function luminanceOfRgb([r, g, b]: [number, number, number]): number {
   const channel = (c: number): number => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+  return 0.2126 * channel(r / 255) + 0.7152 * channel(g / 255) + 0.0722 * channel(b / 255);
+}
 
-  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+/**
+ * Compute relative luminance of a hex color (sRGB → linear → relative luminance).
+ * Returns 0..1. Used to decide whether text should be white or black over a gradient.
+ */
+function relativeLuminance(hex: string): number {
+  const rgb = rgbOf(hex);
+  return rgb ? luminanceOfRgb(rgb) : 0.5;
 }
 
 /**
@@ -145,6 +148,53 @@ function readableText(requestedText: string, gradientFrom: string, gradientTo: s
 }
 
 /**
+ * The icon's opacity as the string the SVG prints: 0.55 unless that reads under ICON_MIN_CONTRAST on either gradient stop,
+ * then the next step of 0.05 that does (1 at most). The icon colour is blended over each stop in whole 0..255 channels, as a
+ * browser draws it. A colour that is not `#rgb` or `#rrggbb` keeps the start value.
+ */
+function iconOpacity(icon: string, from: string, to: string): string {
+  const fg = rgbOf(icon);
+  const stops = [rgbOf(from), rgbOf(to)];
+  const print = (pct: number): string => (pct >= 100 ? '1' : pct % 10 === 0 ? `0.${pct / 10}` : `0.${pct}`);
+  if (!fg || stops.some((stop) => !stop)) return print(ICON_OPACITY_START);
+  for (let pct = ICON_OPACITY_START; pct < 100; pct += 5) {
+    const a = pct / 100;
+    const reads = (stops as [number, number, number][]).every((bg) => {
+      const blended = bg.map((c, i) => Math.round(c + (fg[i] - c) * a)) as [number, number, number];
+      const l1 = luminanceOfRgb(blended);
+      const l2 = luminanceOfRgb(bg);
+      return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05) >= ICON_MIN_CONTRAST;
+    });
+    if (reads) return print(pct);
+  }
+  return print(100);
+}
+
+/**
+ * The icon tile: the store's gradient and one outline icon, drawn in the box the image is shown in (see the file header).
+ * From 100px on both sides the icon is a fixed 36px box in the middle; below that it is 40% of the short side.
+ * Opacity sits on the whole icon, not on the stroke, so no dots show where its lines cross.
+ */
+function iconTileSvg(palette: PlaceholderPalette, iconColor: string): string {
+  const opacity = iconOpacity(iconColor, palette.from, palette.to);
+  return [
+    '<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%">',
+    '<style>.s{display:none}@media (max-width:99px),(max-height:99px){.l{display:none}.s{display:inline}}</style>',
+    `<defs><linearGradient id="g" gradientTransform="rotate(120 0 0)"><stop offset="0%" stop-color="${palette.from}"/><stop offset="100%" stop-color="${palette.to}"/></linearGradient>`,
+    `<g id="i" fill="none" stroke="${iconColor}" stroke-width="${ICON_STROKE}" stroke-linecap="round" stroke-linejoin="round">${ICON_SHAPES}</g></defs>`,
+    '<rect width="100%" height="100%" fill="url(#g)"/>',
+    `<g opacity="${opacity}">`,
+    '<svg class="s" width="100%" height="100%" viewBox="-18 -18 60 60"><use href="#i"/></svg>',
+    '<svg class="l" x="50%" y="50%" overflow="visible"><use href="#i" transform="scale(1.5) translate(-12 -12)"/></svg>',
+    '</g></svg>',
+  ].join('');
+}
+
+function toDataUri(svg: string): string {
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
+/**
  * Generate a theme-aware SVG placeholder and return it as a data URI.
  * Safe to embed inline as an <img src> — no network request, no cache concerns.
  */
@@ -157,7 +207,8 @@ export function resolvePlaceholder(ctx: PlaceholderContext): string {
 
   const minDim = Math.min(width, height);
   const variant = ctx.variant ?? 'photo';
-  const iconTile = variant !== 'banner' && width <= height * MAX_ICON_ASPECT;
+  if (variant !== 'banner' && width <= height * MAX_ICON_ASPECT) return toDataUri(iconTileSvg(palette, textColor));
+
   const showLabel = minDim >= MIN_LABEL_DIMENSION && !!ctx.label;
   const labelText = ctx.label ? escapeSvgText(truncateLabel(ctx.label)) : '';
   const sublabelText = ctx.sublabel && showLabel ? escapeSvgText(truncateLabel(ctx.sublabel)) : '';
@@ -170,7 +221,7 @@ export function resolvePlaceholder(ctx: PlaceholderContext): string {
   const gradientAngle =
     variant === 'banner' ? '90 0 0' : variant === 'card' ? '135 0 0' : variant === 'square' ? '45 0 0' : '120 0 0';
 
-  // Subtle noise overlay — low opacity, decorative. Only the labelled tile (banners, wide slots) carries it.
+  // Subtle noise overlay — low opacity, decorative.
   const noiseId = `n${variant}${width}${height}`.replace(/[^a-z0-9]/gi, '');
   const gradientId = `g${noiseId}`;
 
@@ -180,27 +231,14 @@ export function resolvePlaceholder(ctx: PlaceholderContext): string {
   parts.push(
     `<linearGradient id="${gradientId}" gradientTransform="rotate(${gradientAngle})"><stop offset="0%" stop-color="${palette.from}"/><stop offset="100%" stop-color="${palette.to}"/></linearGradient>`,
   );
-  if (!iconTile) {
-    parts.push(
-      `<filter id="${noiseId}"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="2"/><feColorMatrix type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.08 0"/></filter>`,
-    );
-  }
+  parts.push(
+    `<filter id="${noiseId}"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="2"/><feColorMatrix type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.08 0"/></filter>`,
+  );
   parts.push('</defs>');
   parts.push(`<rect width="${width}" height="${height}" fill="url(#${gradientId})"/>`);
+  parts.push(`<rect width="${width}" height="${height}" filter="url(#${noiseId})"/>`);
 
-  if (iconTile) {
-    // Opacity sits on the whole icon, not on the stroke, so no dots show where its lines cross.
-    const size = round2(minDim * (minDim <= SMALL_SLOT ? ICON_SHARE_SMALL : ICON_SHARE));
-    const x = round2((width - size) / 2);
-    const y = round2((height - size) / 2);
-    parts.push(
-      `<g opacity="${ICON_OPACITY}"><svg x="${x}" y="${y}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${textColor}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${ICON_SHAPES}</svg></g>`,
-    );
-  } else {
-    parts.push(`<rect width="${width}" height="${height}" filter="url(#${noiseId})"/>`);
-  }
-
-  if (!iconTile && showLabel) {
+  if (showLabel) {
     const cx = width / 2;
     const cy = sublabelText ? height / 2 - sublabelSize / 2 : height / 2;
     parts.push(
@@ -215,8 +253,7 @@ export function resolvePlaceholder(ctx: PlaceholderContext): string {
 
   parts.push('</svg>');
 
-  const svg = parts.join('');
-  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+  return toDataUri(parts.join(''));
 }
 
 /**
@@ -232,5 +269,5 @@ export const __internal = {
   MAX_LABEL_LENGTH,
   MIN_LABEL_DIMENSION,
   MAX_ICON_ASPECT,
-  ICON_OPACITY,
+  iconOpacity,
 };

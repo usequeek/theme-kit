@@ -176,9 +176,14 @@ export function Image({ fallback, placeholder, variants: variantsProp, intent: i
   const lazyByDefault = (intent === 'card' || intent === 'card2x') && fetchPriority !== 'high';
   const loading = belowTop ? 'lazy' : (props.loading ?? (lazyByDefault ? 'lazy' : undefined));
 
+  // The icon tile has no size of its own (see utils/placeholder-resolver.ts): it fills the box the <img> is shown in, so the <img>
+  // must have a box. A placeholder drawn for a slot the caller did not size gets the slot it was drawn for.
+  const placeholderBox = needsPlaceholder && placeholder ? { width: props.width ?? placeholder.width, height: props.height ?? placeholder.height } : {};
+
   return (
     <img
       {...props}
+      {...placeholderBox}
       fetchPriority={fetchPriority}
       loading={loading}
       src={effectiveSrc}
