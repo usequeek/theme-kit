@@ -13,6 +13,7 @@ import { getActivePlatform, platformScopedStorage } from '../sdk/platform';
 import { productRequiresVariant } from '../utils/match-variant';
 import { readLineText } from './line-text-store';
 import { makeItemId } from '../utils/cart-line-id';
+import { isClaimedLine } from '../utils/line-properties';
 
 /** What `addItemWithAddons` did: `added` wrote or merged a line, anything else wrote nothing. */
 export type CartAddResult = 'added' | 'variant_required' | 'text_required' | 'enquiry_only';
@@ -232,6 +233,13 @@ export const cartStore = createStore<CartState>()(
         if (quantity <= 0) {
           get().removeItem(id, shopId);
 
+          return;
+        }
+
+        // A booked line holds the quantity its claim covers (its signed units): a stepper never changes it. Removing it still works.
+        const current = get().items.find((entry) => entry.id === id && entry.shop_id === shopId);
+
+        if (current !== undefined && isClaimedLine(current)) {
           return;
         }
 

@@ -8,6 +8,23 @@ import { isBlankText } from './blank-text';
  */
 const BEARER_PROPERTY_SUFFIXES = ['.claim', '.reschedule_url', '.cancel_url', '.download_url'] as const;
 
+/**
+ * Whether a cart line carries an app claim (`app.<ns>.claim`). A claim is one booking and its quantity is the claim's own
+ * (its signed units), so a claimed line is never stepped up or down by a quantity control.
+ *
+ * @example
+ * if (isClaimedLine(item)) disableSteppers();
+ */
+export function isClaimedLine(source: LinePropertiesSource): boolean {
+  const properties = source.properties;
+
+  if (!properties) {
+    return false;
+  }
+
+  return Object.keys(properties).some((key) => key.toLowerCase().startsWith('app.') && key.toLowerCase().endsWith('.claim'));
+}
+
 export interface LineProperty {
   key: string;
   label: string;
