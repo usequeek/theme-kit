@@ -3,6 +3,9 @@
  * for empty image slots. Keeps vendor stores looking intentional, never broken.
  *
  * Purely visual. Text fallbacks for block content live in the block components.
+ *
+ * A slot with no picture is a plain tile in the store's own colours with one outline picture icon in the middle
+ * (no label, no grain). Banners and slots much wider than tall keep the tile with the label.
  */
 
 export type PlaceholderVariant = 'photo' | 'banner' | 'card' | 'square';
@@ -31,6 +34,39 @@ const NEUTRAL_PALETTE: PlaceholderPalette = {
 
 const MAX_LABEL_LENGTH = 40;
 const MIN_LABEL_DIMENSION = 200;
+
+/** A slot wider than this many times its height keeps the labelled tile, so no icon sits behind a hero heading. */
+const MAX_ICON_ASPECT = 1.5;
+/** The icon is this share of the slot's short side, or the larger share when the short side is `SMALL_SLOT` or less. */
+const ICON_SHARE = 0.2;
+const ICON_SHARE_SMALL = 0.4;
+const SMALL_SLOT = 200;
+const ICON_OPACITY = 0.55;
+
+/*
+ * The picture icon below is the "image" icon of Lucide (https://lucide.dev), used under its ISC licence:
+ *
+ * ISC License
+ *
+ * Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of Feather (MIT).
+ * All other copyright (c) for Lucide are held by Lucide Contributors 2022.
+ *
+ * Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby
+ * granted, provided that the above copyright notice and this permission notice appear in all copies.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+ * INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN
+ * AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
+ * PERFORMANCE OF THIS SOFTWARE.
+ */
+const ICON_SHAPES =
+  '<rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>';
+
+/** Two decimals, so the drawing is the same string in the kit and in the Ruby port. */
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
+}
 
 /**
  * Escape a string for safe insertion inside an SVG text node.
@@ -120,6 +156,8 @@ export function resolvePlaceholder(ctx: PlaceholderContext): string {
   const textColor = readableText(palette.text, palette.from, palette.to);
 
   const minDim = Math.min(width, height);
+  const variant = ctx.variant ?? 'photo';
+  const iconTile = variant !== 'banner' && width <= height * MAX_ICON_ASPECT;
   const showLabel = minDim >= MIN_LABEL_DIMENSION && !!ctx.label;
   const labelText = ctx.label ? escapeSvgText(truncateLabel(ctx.label)) : '';
   const sublabelText = ctx.sublabel && showLabel ? escapeSvgText(truncateLabel(ctx.sublabel)) : '';
@@ -129,11 +167,10 @@ export function resolvePlaceholder(ctx: PlaceholderContext): string {
   const sublabelSize = Math.round(fontSize * 0.55);
 
   // Gradient angle varies by variant for subtle visual difference.
-  const variant = ctx.variant ?? 'photo';
   const gradientAngle =
     variant === 'banner' ? '90 0 0' : variant === 'card' ? '135 0 0' : variant === 'square' ? '45 0 0' : '120 0 0';
 
-  // Subtle noise overlay — low opacity, decorative.
+  // Subtle noise overlay — low opacity, decorative. Only the labelled tile (banners, wide slots) carries it.
   const noiseId = `n${variant}${width}${height}`.replace(/[^a-z0-9]/gi, '');
   const gradientId = `g${noiseId}`;
 
@@ -143,14 +180,27 @@ export function resolvePlaceholder(ctx: PlaceholderContext): string {
   parts.push(
     `<linearGradient id="${gradientId}" gradientTransform="rotate(${gradientAngle})"><stop offset="0%" stop-color="${palette.from}"/><stop offset="100%" stop-color="${palette.to}"/></linearGradient>`,
   );
-  parts.push(
-    `<filter id="${noiseId}"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="2"/><feColorMatrix type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.08 0"/></filter>`,
-  );
+  if (!iconTile) {
+    parts.push(
+      `<filter id="${noiseId}"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="2"/><feColorMatrix type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.08 0"/></filter>`,
+    );
+  }
   parts.push('</defs>');
   parts.push(`<rect width="${width}" height="${height}" fill="url(#${gradientId})"/>`);
-  parts.push(`<rect width="${width}" height="${height}" filter="url(#${noiseId})"/>`);
 
-  if (showLabel) {
+  if (iconTile) {
+    // Opacity sits on the whole icon, not on the stroke, so no dots show where its lines cross.
+    const size = round2(minDim * (minDim <= SMALL_SLOT ? ICON_SHARE_SMALL : ICON_SHARE));
+    const x = round2((width - size) / 2);
+    const y = round2((height - size) / 2);
+    parts.push(
+      `<g opacity="${ICON_OPACITY}"><svg x="${x}" y="${y}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${textColor}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${ICON_SHAPES}</svg></g>`,
+    );
+  } else {
+    parts.push(`<rect width="${width}" height="${height}" filter="url(#${noiseId})"/>`);
+  }
+
+  if (!iconTile && showLabel) {
     const cx = width / 2;
     const cy = sublabelText ? height / 2 - sublabelSize / 2 : height / 2;
     parts.push(
@@ -181,4 +231,6 @@ export const __internal = {
   NEUTRAL_PALETTE,
   MAX_LABEL_LENGTH,
   MIN_LABEL_DIMENSION,
+  MAX_ICON_ASPECT,
+  ICON_OPACITY,
 };
