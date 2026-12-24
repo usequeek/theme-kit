@@ -3,6 +3,12 @@
 All notable changes to `@usequeek/theme-kit`. See the README for the versioning
 policy. Versions before this file started are in the git tags.
 
+## 0.6.0-liquid.17 - 2026-12-24 (prerelease, dist-tag `liquid`; builds on liquid.16)
+
+### Changed
+
+- **A product with no photo shows one small picture icon on a plain tile** (`utils/placeholder-resolver.ts`, `components/image.tsx`): the tile is a store-coloured gradient with one outline picture icon (lucide `image`, stroke 1.25) in the middle. The icon is a fixed 36px from a 100px box up, and 40% of the short side below 100px, so it never grows with the slot. The root `<svg>` has no `viewBox` (100% by 100%); a slot wider than 1.5 times its height keeps the labelled tile. The icon's opacity starts at 55 percent and steps up only as far as needed to reach a 3:1 contrast on the store's tile colours (teal 0.75, red/blue/orange 0.65, grey 0.8; light stores stay 0.55). The `<img>` of a placeholder always carries `width` and `height`. The Ruby renderer (`renderer/lib/queek_liquid/placeholder.rb`) mirrors it byte for byte (parity fixture). The blog author avatar and a related post with no image get the same tile (the `shopper-chrome-baseline.json` markup for `related.*` and `meta.*` records it).
+
 ## 0.6.0-liquid.15 - 2026-12-23 (prerelease, dist-tag `liquid`; builds on liquid.14)
 
 ### Changed
