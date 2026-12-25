@@ -101,7 +101,7 @@ async function lockedSignInStep(action: string, payload: Record<string, unknown>
   throw new QueekSdkError(message, code, result.status, { errors: result.body.errors });
 }
 
-/** An API from before 25/12/26 makes no account without a first name; its refusal spends nothing, so the name step can go on with the same proof. */
+/** An API that still requires a first name makes no account without one; its refusal spends nothing, so the name step can go on with the same proof. */
 function asksForAName(err: unknown): boolean {
   return err instanceof QueekSdkError && err.status === 422 && /"first_name"/.test(JSON.stringify([err.errors, err.details]) ?? '');
 }

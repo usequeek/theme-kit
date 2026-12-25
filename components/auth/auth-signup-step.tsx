@@ -4,7 +4,7 @@ import type { JSX } from 'react';
 import { useAuthFlow } from '../../hooks/use-auth-flow';
 import { useThemeStrings } from '../../provider';
 
-/** Shown only where the API still wants a first name to make an account (before 25/12/26); every other sign-up ends at the code. */
+/** Shown only where the API still requires a first name to make an account; every other sign-up ends at the code. */
 export function AuthSignupStep(): JSX.Element {
   const {
     firstName, setFirstName,

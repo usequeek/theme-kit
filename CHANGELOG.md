@@ -11,7 +11,7 @@ policy. Versions before this file started are in the git tags.
 
 ### Changed
 
-- **Signing up asks for an email and nothing else** (`hooks/use-auth-flow.tsx`, `components/auth/auth-email-register-step.tsx`): a right email code on a new address makes the account at once, with no first-name step after it, and the password sign-up form asks for the email and the password only. An API that still needs a first name (before 25/12/26) shows the name step as before, for both ways to sign up.
+- **Signing up asks for an email and nothing else** (`hooks/use-auth-flow.tsx`, `components/auth/auth-email-register-step.tsx`): a right email code on a new address makes the account at once, with no first-name step after it, and the password sign-up form asks for the email and the password only. An API that still requires a first name shows the name step as before, for both ways to sign up.
 
 ## 0.6.0-liquid.17 - 2026-12-24 (prerelease, dist-tag `liquid`; builds on liquid.16)
 
