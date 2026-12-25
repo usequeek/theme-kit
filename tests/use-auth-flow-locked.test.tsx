@@ -57,15 +57,36 @@ describe('useAuthFlow on a locked-pages store', () => {
     expect(Object.keys(localStorage)).toEqual([]);
   });
 
-  it('the email code for a new shopper moves to the name step; registering finishes on the handler', async () => {
+  it.each([['by code', false], ['with a password', true]])('a new address %s: the account is made at the code, nobody asks a name, and back to return_to', async (_how, withPassword) => {
+    await act(async () => { flow.setEmail('new@x.com'); flow.setPassword(withPassword ? 'secret-pass' : ''); });
+    if (withPassword) {
+      fetchMock.mockResolvedValueOnce(answer(200, { data: { expires_in: 600 } }));
+      await act(async () => { await flow.submitEmailRegister(); });
+      expect(flow.step).toBe('email-otp-verify');
+    }
+    fetchMock.mockReset();
     fetchMock.mockResolvedValueOnce(answer(200, { ok: true, needs_registration: true, verified_token: 'proof-1' })).mockResolvedValueOnce(answer(200, { ok: true }));
+    await act(async () => { flow.setOtp('123456'); });
+    await act(async () => { await flow.submitEmailVerifyOtp(); });
+
+    const [url, init] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(url).toBe(withPassword ? '/auth/session/email-register-password' : '/auth/session/email-register-otp');
+    expect(JSON.parse(String(init.body)).payload).toEqual({ ...(withPassword ? { email: 'new@x.com', password: 'secret-pass', phone: '' } : {}), verified_token: 'proof-1' });
+    expect(flow.step).not.toBe('signup');
+    expect(assign).toHaveBeenCalledWith('/checkout');
+  });
+
+  it('an API that still wants a first name: the name step, then the same proof', async () => {
+    fetchMock.mockResolvedValueOnce(answer(200, { ok: true, needs_registration: true, verified_token: 'proof-1' }))
+      .mockResolvedValueOnce(answer(422, { ok: false, error: 'refused', message: 'The first name field is required.', errors: { first_name: ['The first name field is required.'] } }))
+      .mockResolvedValueOnce(answer(200, { ok: true }));
     await act(async () => { flow.setEmail('new@x.com'); flow.setOtp('123456'); });
     await act(async () => { await flow.submitEmailVerifyOtp(); });
     expect(JSON.parse(String((fetchMock.mock.calls[0] as [string, RequestInit])[1].body)).payload).toEqual({ email: 'new@x.com', otp_code: '123456' });
     expect(flow.step).toBe('signup');
     await act(async () => { flow.setFirstName('Ada'); });
     await act(async () => { await flow.submitRegister(); });
-    const [url, init] = fetchMock.mock.calls[1] as [string, RequestInit];
+    const [url, init] = fetchMock.mock.calls[2] as [string, RequestInit];
     expect(url).toBe('/auth/session/email-register-otp');
     expect(JSON.parse(String(init.body)).payload).toEqual({ first_name: 'Ada', verified_token: 'proof-1' });
     expect(assign).toHaveBeenCalledWith('/checkout');

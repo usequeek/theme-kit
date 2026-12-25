@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { QueekSdkError } from '@usequeek/client-sdk';
 import { act, useState, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -144,7 +145,11 @@ describe('all auth entry points', () => {
     // A same-document redirect exercises the Google success branch without browser navigation.
     vi.mocked(fetch).mockResolvedValue({ ok: true, json: async () => ({ data: { url: location.href } }) } as Response);
     await authMount(false);
-    if (action === 'submitRegister') { await act(async () => flow.submitEmailVerifyOtp()); sdk.client.mockClear(); }
+    // The name step exists only for an API that refuses an account with no name: the code's own try is refused first.
+    if (action === 'submitRegister') {
+      sdk.emailRegisterOtp.mockRejectedValueOnce(new QueekSdkError('The first name field is required.', 'validation_error', 422, null, { errors: { first_name: ['required'] } }));
+      await act(async () => flow.submitEmailVerifyOtp()); expect(flow.step).toBe('signup'); sdk.client.mockClear(); sdk.emailRegisterOtp.mockClear();
+    }
     await act(async () => flow[action]());
     if (action === 'submitEmailRequestOtp') expect(sdk.emailRequestOtp).toHaveBeenCalledExactlyOnceWith({ email: 'a@b.test' });
     if (action === 'submitEmailVerifyOtp') expect(sdk.emailVerifyOtp).toHaveBeenCalledExactlyOnceWith({ email: 'a@b.test', otpCode: '123456' });
@@ -185,15 +190,16 @@ describe('password sign-up proves the address first', () => {
     await act(async () => flow.submitEmailVerifyOtp());
     expect(sdk.post).not.toHaveBeenCalled(); expect(flow.error).toBeNull();
   });
-  it('a plain email-code sign-up is unchanged after the shopper leaves the password form', async () => {
+  it('a plain email-code sign-up after the shopper leaves the password form makes the account by the code alone', async () => {
     sdk.emailRequestOtp.mockResolvedValue({});
     sdk.emailVerifyOtp.mockResolvedValue({ needs_registration: true, verified_token: 'verified' });
+    sdk.emailRegisterOtp.mockResolvedValue({ user });
     await authMount(false);
     await act(async () => flow.submitEmailRegister());
     await act(async () => flow.goToEmailOtp());
     await act(async () => flow.setOtp('123456'));
     await act(async () => flow.submitEmailVerifyOtp());
-    expect(flow.step).toBe('signup'); expect(sdk.post).not.toHaveBeenCalled();
+    expect(sdk.emailRegisterOtp).toHaveBeenCalledTimes(1); expect(flow.step).not.toBe('signup'); expect(sdk.post).not.toHaveBeenCalled();
   });
 });
 

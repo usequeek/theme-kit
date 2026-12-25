@@ -98,7 +98,12 @@ async function lockedSignInStep(action: string, payload: Record<string, unknown>
   const code = typeof result.body.error === 'string' ? result.body.error : 'unknown';
   const message = typeof result.body.message === 'string' ? result.body.message : '';
 
-  throw new QueekSdkError(message, code, result.status);
+  throw new QueekSdkError(message, code, result.status, { errors: result.body.errors });
+}
+
+/** An API from before 25/12/26 makes no account without a first name; its refusal spends nothing, so the name step can go on with the same proof. */
+function asksForAName(err: unknown): boolean {
+  return err instanceof QueekSdkError && err.status === 422 && /"first_name"/.test(JSON.stringify([err.errors, err.details]) ?? '');
 }
 
 /**
@@ -181,25 +186,46 @@ export function AuthFlowProvider({ children }: { children: ReactNode }): JSX.Ele
     }
   };
 
-  // The proven address is the only way to name an email at register-password: the server refuses a password sign-up without it.
-  const registerWithPassword = async (client: ReturnType<typeof getQueekClient>, proof: string): Promise<void> => {
-    const res = await client.post<PasswordAuthData>('/client/auth/email/register-password', {
-      first_name: firstName.trim(),
-      last_name: lastName.trim() || undefined,
-      email: email.trim(),
-      password,
-      phone: '',
-      platform: 'client_web',
-      verified_token: proof,
-    });
-    setAuthTokens(res.data.access_token, res.data.refresh_token);
-    applyUser(res.data.user);
+  const finishLockedSignIn = (): void => {
+    navigateTo(lockedReturnTo(window.location.search));
+  };
+
+  /**
+   * Makes the account of a new address, proven by its code, and signs it in. Nobody is asked for a name to sign in: checkout takes one where a
+   * delivery needs it. The proof is the only way to name an address: the server refuses a sign-up without it.
+   */
+  const createAccount = async (proof: string): Promise<void> => {
+    const names = { first_name: firstName.trim() || undefined, last_name: lastName.trim() || undefined };
+    const withPassword = { ...names, email: email.trim(), password, phone: '' };
+    if (isLockedPagesMode()) {
+      await (passwordSignup
+        ? lockedSignInStep('email-register-password', { ...withPassword, verified_token: proof })
+        : lockedSignInStep('email-register-otp', { ...names, verified_token: proof }));
+      finishLockedSignIn();
+      return;
+    }
+    const client = getQueekClient(vendor.slug ?? undefined);
+    if (passwordSignup) {
+      const res = await client.post<PasswordAuthData>('/client/auth/email/register-password', { ...withPassword, platform: 'client_web', verified_token: proof });
+      setAuthTokens(res.data.access_token, res.data.refresh_token);
+      applyUser(res.data.user);
+    } else {
+      // tokens already persisted by SDK
+      applyUser((await client.auth.emailRegisterOtp({ firstName: firstName.trim(), lastName: lastName.trim() || undefined, verifiedToken: proof })).user);
+    }
     setPasswordSignup(false);
     closeModal();
   };
 
-  const finishLockedSignIn = (): void => {
-    navigateTo(lockedReturnTo(window.location.search));
+  /** The code was right and the address is new: the account is made at once; only an older API still sends the shopper to the name step. */
+  const registerProven = async (proof: string): Promise<void> => {
+    setVerifiedToken(proof);
+    try {
+      await createAccount(proof);
+    } catch (err) {
+      if (!asksForAName(err)) throw err;
+      setStep('signup');
+    }
   };
 
   const submitEmailVerifyOtp = async (): Promise<void> => {
@@ -211,14 +237,7 @@ export function AuthFlowProvider({ children }: { children: ReactNode }): JSX.Ele
       try {
         const data = await lockedSignInStep('email-verify-otp', { email: email.trim(), otp_code: otp });
         if (data.needs_registration === true) {
-          const proof = typeof data.verified_token === 'string' ? data.verified_token : '';
-          if (passwordSignup) {
-            await lockedSignInStep('email-register-password', { first_name: firstName.trim(), last_name: lastName.trim() || undefined, email: email.trim(), password, phone: '', verified_token: proof });
-            finishLockedSignIn();
-            return;
-          }
-          setVerifiedToken(proof);
-          setStep('signup');
+          await registerProven(typeof data.verified_token === 'string' ? data.verified_token : '');
           return;
         }
         finishLockedSignIn();
@@ -237,12 +256,7 @@ export function AuthFlowProvider({ children }: { children: ReactNode }): JSX.Ele
         otpCode: otp,
       });
       if (data.needs_registration) {
-        if (passwordSignup) {
-          await registerWithPassword(client, data.verified_token);
-          return;
-        }
-        setVerifiedToken(data.verified_token);
-        setStep('signup');
+        await registerProven(data.verified_token);
         return;
       }
       // tokens already persisted by SDK
@@ -257,7 +271,7 @@ export function AuthFlowProvider({ children }: { children: ReactNode }): JSX.Ele
     }
   };
 
-  // ── Signup (email OTP flow) ───────────────────────────────────────────────
+  // ── The name step (an older API only) ────────────────────────────────────
 
   const submitRegister = async (): Promise<void> => {
     if (blockPreview()) return;
@@ -267,29 +281,10 @@ export function AuthFlowProvider({ children }: { children: ReactNode }): JSX.Ele
     }
     setError(null);
     setLoading(true);
-    if (isLockedPagesMode()) {
-      try {
-        await lockedSignInStep('email-register-otp', { first_name: firstName.trim(), last_name: lastName.trim() || undefined, verified_token: verifiedToken });
-        finishLockedSignIn();
-      } catch (err) {
-        setError(err instanceof QueekSdkError && err.message ? err.message : t('auth.error.register'));
-      } finally {
-        setLoading(false);
-      }
-      return;
-    }
     try {
-      const client = getQueekClient(vendor.slug ?? undefined);
-      const res = await client.auth.emailRegisterOtp({
-        firstName: firstName.trim(),
-        lastName: lastName.trim() || undefined,
-        verifiedToken,
-      });
-      // tokens already persisted by SDK
-      applyUser(res.user);
-      closeModal();
+      await createAccount(verifiedToken);
     } catch (err) {
-      setError(err instanceof QueekSdkError ? err.message : t('auth.error.register'));
+      setError(err instanceof QueekSdkError && err.message ? err.message : t('auth.error.register'));
     } finally {
       setLoading(false);
     }
@@ -332,7 +327,7 @@ export function AuthFlowProvider({ children }: { children: ReactNode }): JSX.Ele
 
   const submitEmailRegister = async (): Promise<void> => {
     if (blockPreview()) return;
-    if (!firstName.trim() || !email.trim() || password.length < 8) return;
+    if (!email.trim() || password.length < 8) return;
     setError(null);
     setLoading(true);
     try {
